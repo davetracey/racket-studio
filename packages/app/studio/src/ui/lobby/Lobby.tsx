@@ -143,6 +143,20 @@ export const Lobby = ({lifecycle, service}: Construct) => {
     const songsEl: HTMLElement = <ul className="list songs mono"/>
     const peopleEl: HTMLElement = <ul className="list people mono"/>
     const peopleCountEl: HTMLElement = <span className="mono"/>
+    const peopleTitle: HTMLElement = <span>In rooms now</span>
+    const inviteEl: HTMLElement = <button className="invite mono" style={{display: "none"}}>Invite a friend</button>
+    const meEl: HTMLElement = <span/>
+    // signed-in account (null when the site runs without accounts, e.g. the local preview)
+    let me: { name: string, admin: boolean } | null = null
+    let friends: ReadonlyArray<{ name: string, lastSeen: number | null }> | null = null
+    const lastOn = (at: number | null): string => {
+        if (at === null) {return "not on yet"}
+        const minutes = (Date.now() - at) / 60000
+        if (minutes < 5) {return "about now"}
+        if (minutes < 60 * 12) {return "last on earlier today"}
+        const day = ago(new Date(at).toISOString())
+        return day === "" ? "" : `last on ${day}`
+    }
     let drawn: Array<Drawn> = []
     let lastKey = ""
     let latestSong: { name: string, open: () => void } | null = null
@@ -151,7 +165,7 @@ export const Lobby = ({lifecycle, service}: Construct) => {
     const join = (name: string) => connectRoom(service, name)
     const asks = new Map<string, Ask>()
     const askToJoin = async (room: Room) => {
-        const name = identity.name || (window.prompt("Your name, so the host knows who's asking") ?? "").trim()
+        const name = me?.name || identity.name || (window.prompt("Your name, so the host knows who's asking") ?? "").trim()
         if (name.length === 0) {return}
         const response = await fetch(`/live/rooms/${encodeURIComponent(room.name)}/ask`, {
             method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})
@@ -193,7 +207,7 @@ export const Lobby = ({lifecycle, service}: Construct) => {
 
     const renderRooms = (rooms: ReadonlyArray<Room>, polledAt: number) => {
         const key = JSON.stringify([rooms.map(room => [room.name, room.people, room.song?.bpm, room.song?.key,
-            room.song?.bars, room.song?.tracks, room.locked, room.host]), [...asks.entries()]])
+            room.song?.bars, room.song?.tracks, room.locked, room.host]), [...asks.entries()], friends])
         if (key === lastKey) {
             drawn.forEach(entry => {
                 const fresh = rooms.find(room => room.name === entry.room.name)
@@ -211,7 +225,22 @@ export const Lobby = ({lifecycle, service}: Construct) => {
         hintEl.textContent = rooms.length === 0 ? "Nobody is in a room yet."
             : `${rooms.length} ${rooms.length === 1 ? "room" : "rooms"} on, ${inRooms} ${inRooms === 1 ? "person" : "people"} in.`
         peopleCountEl.textContent = inRooms === 0 ? "nobody in" : `${inRooms} in`
-        peopleEl.replaceChildren(...(rooms.length === 0
+        if (friends !== null) {
+            const roomOf = (name: string) => rooms.find(room => room.people.some(person =>
+                person.name.toLowerCase() === name.toLowerCase()))
+            const on = friends.filter(friend => roomOf(friend.name) !== undefined).length
+            peopleTitle.textContent = "About tonight"
+            peopleCountEl.textContent = on === 0 ? "nobody on" : `${on} on`
+            peopleEl.replaceChildren(...friends.map(friend => {
+                const room = roomOf(friend.name)
+                return (
+                    <li className={room === undefined ? "off" : ""}><i className={room === undefined ? "" : "in"}/>
+                        <span className="fn">{friend.name}</span>
+                        <span className="st">{room === undefined ? lastOn(friend.lastSeen)
+                            : room.host === friend.name ? `hosting ${room.name}` : `in ${room.name}`}</span></li>
+                )
+            }))
+        } else peopleEl.replaceChildren(...(rooms.length === 0
             ? [<li className="off"><i/><span className="fn">Nobody</span><span className="st">in a room right now</span></li>]
             : rooms.flatMap(room => room.people.map(person => (
                 <li><i className="in" style={{backgroundColor: person.color || ""}}/>
@@ -345,7 +374,7 @@ export const Lobby = ({lifecycle, service}: Construct) => {
                         }}>Studio on your own</a>
                     </nav>
                     <div className="me mono">
-                        {identity.name.length > 0 ? <span>You're <b>{identity.name}</b></span> : <span/>}
+                        {meEl}
                     </div>
                 </header>
                 <div className="bar">
@@ -359,7 +388,7 @@ export const Lobby = ({lifecycle, service}: Construct) => {
                         {songsEl}
                     </section>
                     <section>
-                        <h3>In rooms now {peopleCountEl}</h3>
+                        <h3>{peopleTitle} {peopleCountEl}{inviteEl}</h3>
                         {peopleEl}
                     </section>
                 </div>
@@ -372,7 +401,52 @@ export const Lobby = ({lifecycle, service}: Construct) => {
         </div>
     )
 
-    loadSongs().finally(() => poll())
+    const showMe = () => {
+        if (me === null) {
+            meEl.replaceChildren(identity.name.length > 0 ? <span>You're <b>{identity.name}</b></span> : <span/>)
+            return
+        }
+        const signOut: HTMLElement = <a href="#" className="signout" onclick={async (event: Event) => {
+            event.preventDefault()
+            await fetch("/live/auth/logout", {method: "POST"}).catch(() => null)
+            location.href = "/welcome"
+        }}>Sign out</a>
+        meEl.replaceChildren(<span>Signed in as <b>{me.name}</b></span>, signOut)
+    }
+    inviteEl.onclick = async () => {
+        inviteEl.textContent = "Making a link..."
+        const response = await fetch("/live/auth/invite", {method: "POST"}).catch(() => null)
+        const body = response === null ? null : await response.json().catch(() => null)
+        if (typeof body?.link !== "string") {
+            inviteEl.textContent = body?.error ?? "Couldn't make a link"
+            return
+        }
+        let copied = false
+        try {
+            await navigator.clipboard.writeText(body.link)
+            copied = true
+        } catch (_) {/* shown below instead */}
+        inviteEl.textContent = copied ? `Link copied. It works once, for ${body.days} days.` : body.link
+        window.setTimeout(() => {inviteEl.textContent = "Invite a friend"}, copied ? 6000 : 60000)
+    }
+    const loadAccount = async () => {
+        const meResponse = await fetch("/live/auth/me", {cache: "no-store"}).catch(() => null)
+        if (meResponse === null || !meResponse.ok) {
+            showMe()
+            return
+        }
+        me = await meResponse.json()
+        try {localStorage.setItem("opendaw:user:name", me!.name)} catch (_) {/* private mode */}
+        showMe()
+        inviteEl.style.display = me!.admin ? "" : "none"
+        const friendsResponse = await fetch("/live/auth/friends", {cache: "no-store"}).catch(() => null)
+        if (friendsResponse !== null && friendsResponse.ok) {
+            friends = (await friendsResponse.json()).friends ?? []
+            lastKey = ""
+        }
+    }
+
+    Promise.all([loadSongs(), loadAccount()]).finally(() => poll())
     const interval = setInterval(poll, PollMs)
     frame = requestAnimationFrame(animate)
     lifecycle.own({

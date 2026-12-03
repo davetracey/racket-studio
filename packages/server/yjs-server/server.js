@@ -9,6 +9,7 @@ import {setupWSConnection, ROOM_CLEANUP_DELAY_MS, docs} from "./utils.js"
 import * as map from 'lib0/map'
 import {randomBytes} from "crypto"
 import {createAgentProxy} from "./agent-proxy.js"
+import {handleAuth, matchesAuth} from "./accounts.js"
 
 const host = process.env.HOST || "0.0.0.0"
 const port = number.parseInt(process.env.PORT || "443")
@@ -113,6 +114,15 @@ const handleAsk = async (req, res, name, id) => {
 }
 
 const handler = (req, res) => {
+    // our fork: invite-only accounts (nginx asks /auth/check before every page and room connection)
+    if (matchesAuth(req)) {
+        handleAuth(req, res).catch(error => {
+            console.error("auth error", error)
+            if (!res.headersSent) {res.writeHead(500)}
+            res.end()
+        })
+        return
+    }
     if (agentProxy.matches(req)) {
         agentProxy.handleRequest(req, res)
         return

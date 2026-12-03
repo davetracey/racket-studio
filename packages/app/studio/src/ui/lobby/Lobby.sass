@@ -77,6 +77,19 @@ component
     .me
       margin-left: auto
       color: var(--racket-ink2)
+      display: flex
+      gap: 18px
+
+      > span
+        display: flex
+        gap: 18px
+
+      .signout
+        color: var(--racket-ink3)
+        text-decoration: none
+
+        &:hover
+          color: var(--racket-ink)
 
       b
         color: var(--racket-ink)
@@ -293,8 +306,23 @@ component
       color: var(--racket-ink3)
       text-align: right
 
+  .invite
+    margin-left: auto
+    color: var(--racket-ink2)
+    font-weight: 400
+    white-space: nowrap
+    overflow: hidden
+    text-overflow: ellipsis
+    max-width: 60%
+
+    &:hover
+      color: var(--racket-ink)
+
   .people li
     grid-template-columns: 10px 90px minmax(0, 1fr)
+
+    i.in
+      background: var(--racket-live)
 
     i
       width: 6px
