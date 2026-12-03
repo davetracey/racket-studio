@@ -14,7 +14,9 @@ import {StudioService} from "@/service/StudioService"
 import {Dialogs} from "../components/dialogs"
 import {ResourceSelection, truncateList} from "@/ui/browse/ResourceSelection"
 
-export const createTapeTracks = async (service: StudioService, samples: ReadonlyArray<Sample>): Promise<void> => {
+// our fork: transposes (semitones per sample) move loops into the song's key; loops keep their pitch when stretched
+export const createTapeTracks = async (service: StudioService, samples: ReadonlyArray<Sample>,
+                                       transposes: ReadonlyArray<number> = []): Promise<void> => {
     const hasNoProfile = !service.hasProfile
     if (hasNoProfile) {
         await service.newProject()
@@ -24,7 +26,7 @@ export const createTapeTracks = async (service: StudioService, samples: Readonly
     const {editing, boxGraph} = project
     editing.modify(() => {
         if (hasNoProfile && samples.length === 1 && samples[0].bpm > 0) {project.api.setBpm(samples[0].bpm)}
-        samples.forEach(sample => {
+        samples.forEach((sample, index) => {
             const {uuid: uuidAsString, name, duration: durationInSeconds, bpm} = sample
             const uuid = UUID.parse(uuidAsString)
             const {trackBox, instrumentBox} = project.api.createInstrument(InstrumentFactories.Tape)
@@ -44,12 +46,13 @@ export const createTapeTracks = async (service: StudioService, samples: Readonly
                     targetTrack: trackBox
                 })
             } else {
-                AudioContentFactory.createPitchStretchedRegion({
+                AudioContentFactory.createSignalsmithRegion({
                     boxGraph,
                     sample,
                     audioFileBox,
                     position: 0,
-                    targetTrack: trackBox
+                    targetTrack: trackBox,
+                    transpose: transposes[index] ?? 0
                 })
             }
         })

@@ -57,8 +57,10 @@ export const TimeStateDisplay = ({lifecycle, service}: Construct) => {
             {absolute}
             <TempoControl lifecycle={lifecycle} service={service}/>
             <TapButton service={service}/>
-            <MeterControl lifecycle={lifecycle} service={service}/>
-            <ShuffleControl lifecycle={lifecycle} service={service}/>
+            <div style={{display: "contents"}} data-pro-only="">
+                <MeterControl lifecycle={lifecycle} service={service}/>
+                <ShuffleControl lifecycle={lifecycle} service={service}/>
+            </div>
             <KeyControl lifecycle={lifecycle} service={service}/>
         </div>
     )

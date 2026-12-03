@@ -1,4 +1,5 @@
 import css from "./Header.sass?inline"
+import {ViewSwitch} from "@/ui/header/ViewSwitch"
 import {Icon} from "@/ui/components/Icon.tsx"
 import {Lifecycle, Nullable, ObservableValue, Observer, Subscription, Terminator} from "@opendaw/lib-std"
 import {TransportGroup} from "@/ui/header/TransportGroup.tsx"
@@ -93,8 +94,10 @@ export const Header = ({lifecycle, service}: Construct) => {
                 <h5>Racket</h5>
             </MenuButton>
             <hr/>
+            <ViewSwitch lifecycle={lifecycle}/>
+            <hr/>
             <div style={{display: "flex", alignItems: "center", columnGap: "4px"}}>
-                {manuals}
+                <div style={{display: "contents"}} data-pro-only="">{manuals}</div>
                 {spotlight}
             </div>
             <hr/>
@@ -103,16 +106,18 @@ export const Header = ({lifecycle, service}: Construct) => {
                 <UndoRedoButtons lifecycle={lifecycle} service={service}/>
                 <hr/>
             </Group>
-            <div style={{display: "flex", columnGap: "4px"}}
-                 onInit={element => TourAnchors.register(lifecycle, element, "midi")}>
-                <MidiButton lifecycle={lifecycle} service={service}/>
-                <CaptureMidiButton lifecycle={lifecycle} service={service}/>
+            <div style={{display: "contents"}} data-pro-only="">
+                <div style={{display: "flex", columnGap: "4px"}}
+                     onInit={element => TourAnchors.register(lifecycle, element, "midi")}>
+                    <MidiButton lifecycle={lifecycle} service={service}/>
+                    <CaptureMidiButton lifecycle={lifecycle} service={service}/>
+                </div>
+                <hr/>
             </div>
-            <hr/>
             {transport}
             <hr/>
             {timecodes}
-            <BaseFrequencyControl lifecycle={lifecycle} service={service}/>
+            <div style={{display: "contents"}} data-pro-only=""><BaseFrequencyControl lifecycle={lifecycle} service={service}/></div>
             <hr/>
             <MetronomeControl lifecycle={lifecycle}
                               service={service}
@@ -126,7 +131,7 @@ export const Header = ({lifecycle, service}: Construct) => {
             <div style={{flex: "2 0 0"}}/>
             <HorizontalPeakMeter lifecycle={lifecycle} peaksInDb={peaksInDb} width="4em"/>
             <hr/>
-            <div className="panel-selector" onInit={element => TourAnchors.register(lifecycle, element, "screens")}>
+            <div className="panel-selector" data-pro-only="" onInit={element => TourAnchors.register(lifecycle, element, "screens")}>
                 <RadioGroup lifecycle={lifecycle}
                             model={new class implements ObservableValue<Nullable<Workspace.ScreenKeys>> {
                                 setValue(value: Nullable<Workspace.ScreenKeys>): void {
@@ -153,9 +158,11 @@ export const Header = ({lifecycle, service}: Construct) => {
                                 }))}
                             appearance={{framed: true, landscape: true}}/>
             </div>
-            <hr/>
-            <PerformanceStats lifecycle={lifecycle} service={service}/>
-            <ScreenRecordButton lifecycle={lifecycle} recorder={service.screenRecorder}/>
+            <div style={{display: "contents"}} data-pro-only="">
+                <hr/>
+                <PerformanceStats lifecycle={lifecycle} service={service}/>
+                <ScreenRecordButton lifecycle={lifecycle} recorder={service.screenRecorder}/>
+            </div>
         </header>
     )
 }

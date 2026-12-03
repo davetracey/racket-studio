@@ -2,7 +2,7 @@ import css from "./SoundsBrowser.sass?inline"
 import {DefaultObservableValue, Lifecycle, Terminator} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {Html} from "@opendaw/lib-dom"
-import {WavFile} from "@opendaw/lib-dsp"
+import {Harmony, MidiKeys, WavFile} from "@opendaw/lib-dsp"
 import {Sample} from "@opendaw/studio-adapters"
 import {StudioService} from "@/service/StudioService"
 import {OpenSampleAPI} from "@/opendaw-api"
@@ -13,6 +13,44 @@ import {DragAndDrop} from "@/ui/DragAndDrop"
 import {createTapeTracks} from "@/ui/browse/SampleSelection"
 
 const className = Html.adoptStyleSheet(css, "SoundsBrowser")
+
+const NoteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// "A minor" / "C major" / "C" (a root note) -> root and mode
+const parseKey = (key: string | undefined): { root: number, minor: boolean | null } | null => {
+    if (key === undefined) {return null}
+    const [note, mode] = key.split(" ")
+    const root = NoteNames.indexOf(note)
+    if (root < 0) {return null}
+    return {root, minor: mode === "minor" ? true : mode === "major" ? false : null}
+}
+
+type Fit = { rate: number, songBpm: number, transpose: number, songKey: string }
+
+// how a loop fits the open song: speed for the preview, semitones for New track
+const fitToSong = (service: StudioService, tag: SampleTag): Fit | null => {
+    if (tag.type !== "loop" || !tag.bpm) {return null}
+    return service.optProject.match<Fit | null>({
+        none: () => null,
+        some: project => {
+            const songBpm = project.timelineBox.bpm.getValue()
+            let rate = songBpm / tag.bpm!
+            while (rate > 1.45) {rate /= 2}
+            while (rate < 0.7) {rate *= 2}
+            const key = project.timelineBoxAdapter.keyTrack.keyAt(0)
+            const songMinor = key.bits === Harmony.NaturalMinorBits
+            const loopKey = parseKey(tag.key)
+            let transpose = 0
+            if (loopKey !== null) {
+                const loopCentre = loopKey.minor === true ? (loopKey.root + 3) % 12 : loopKey.root
+                const songCentre = loopKey.minor === null ? key.root : songMinor ? (key.root + 3) % 12 : key.root
+                transpose = ((songCentre - loopCentre) % 12 + 12) % 12
+                if (transpose > 6) {transpose -= 12}
+            }
+            return {rate, songBpm, transpose, songKey: `${MidiKeys.Names.English[key.root]} ${songMinor ? "minor" : "major"}`}
+        }
+    })
+}
 
 type Sound = {
     readonly sample: Sample
@@ -67,8 +105,11 @@ const loadLibrary = (): Promise<ReadonlyArray<Sound>> => library ??= Promise.all
     const sounds: Array<Sound> = []
     const walk = (folder: SampleIndexFolder, path: ReadonlyArray<string>): void => {
         folder.samples?.forEach(entry => {
-            const sample = SampleIndex.asSample(entry)
-            const tag = tags.get(sample.uuid) ?? {}
+            const indexed = SampleIndex.asSample(entry)
+            const tag = tags.get(indexed.uuid) ?? {}
+            // loops carry their tagged tempo, so the studio can fit them to the song
+            const sample: Sample = tag.type === "loop" && (tag.bpm ?? 0) > 0 && indexed.bpm === 0
+                ? {...indexed, bpm: tag.bpm ?? 0} : indexed
             if (tag.silent) {return}
             const hay = [sample.name, ...path, tag.cat, tag.kit, tag.type, tag.key, ...(tag.genres ?? [])]
                 .filter(Boolean).join(" ").toLowerCase()
@@ -116,6 +157,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 
 export const SoundsBrowser = ({lifecycle, service}: Construct) => {
     const playback = service.samplePlayback
+    // loops play in time with the song (pitch kept), on repeat; one-shots play once as they are
+    const playSound = (s: Sound): void => {
+        const fit = fitToSong(service, s.tag)
+        playback.configure({rate: fit?.rate ?? 1, loop: s.tag.type === "loop"})
+        playback.toggle(s.sample.uuid)
+    }
     const favs = readFavs()
     const query = new DefaultObservableValue<string>(state.query)
     const rows = lifecycle.own(new Terminator())
@@ -312,11 +359,11 @@ export const SoundsBrowser = ({lifecycle, service}: Construct) => {
             play.addEventListener("click", event => {
                 event.stopPropagation()
                 select(s)
-                playback.toggle(s.sample.uuid)
+                playSound(s)
             })
             row.addEventListener("click", () => {
                 select(s)
-                playback.toggle(s.sample.uuid)
+                playSound(s)
             })
             row.addEventListener("dragstart", () => playback.eject())
             star.addEventListener("click", event => {
@@ -384,16 +431,25 @@ export const SoundsBrowser = ({lifecycle, service}: Construct) => {
             t.bpm ? `${Math.round(t.bpm)} BPM` : null, t.key ? `key ${t.key}` : null, t.cat, t.kit,
             (t.genres ?? []).join(", ") || null].filter(Boolean).join(" · ")
         const line = el("div", "facts", facts)
+        const fit = fitToSong(service, t)
+        const fitLine = el("div", "fit", fit === null ? "" : [
+            `Plays at your song's ${Math.round(fit.songBpm)} BPM`,
+            fit.transpose === 0 ? null : `New track moves it ${fit.transpose > 0 ? "up" : "down"} ${Math.abs(fit.transpose)} to ${fit.songKey}`
+        ].filter(Boolean).join(". "))
         const where = el("div", "where", s.path.join(" / "))
         const actions = el("div", "actions")
         const play = el("button", "btn solid", "Play")
         const add = el("button", "btn", "New track")
         const fav = el("button", "btn", favs.has(s.sample.uuid) ? "★ Favourite" : "☆ Favourite")
         actions.append(play, add, fav)
-        preview.replaceChildren(title, line, canvas, where, actions)
-        play.addEventListener("click", () => playback.toggle(s.sample.uuid))
+        preview.replaceChildren(title, line, fitLine, canvas, where, actions)
+        play.addEventListener("click", () => {
+            const f = fitToSong(service, t)
+            playback.configure({rate: f?.rate ?? 1, loop: t.type === "loop"})
+            playback.toggle(s.sample.uuid)
+        })
         add.addEventListener("click", () => {
-            createTapeTracks(service, [s.sample]).catch(console.warn)
+            createTapeTracks(service, [s.sample], [fitToSong(service, t)?.transpose ?? 0]).catch(console.warn)
         })
         fav.addEventListener("click", () => {
             toggleFav(s)

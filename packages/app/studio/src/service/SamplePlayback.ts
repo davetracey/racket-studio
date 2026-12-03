@@ -53,6 +53,14 @@ export class SamplePlayback {
         this.#linearVolume.catchupAndSubscribe(owner => this.#audio.volume = dbToGain(owner.getValue()))
     }
 
+    // our fork: synced preview. The browser keeps the pitch while changing speed (preservesPitch)
+    configure({rate, loop}: { rate: number, loop: boolean }): void {
+        this.#audio.preservesPitch = true
+        this.#audio.defaultPlaybackRate = rate
+        this.#audio.playbackRate = rate
+        this.#audio.loop = loop
+    }
+
     toggle(uuidAsString: string): void {
         if (this.#current.contains(uuidAsString)) {
             if (this.#audio.paused) {
@@ -77,7 +85,10 @@ export class SamplePlayback {
                 }, () => {
                     this.#audio.src = `${OpenSampleAPI.FileRoot}/${uuidAsString}`
                 })
-                .finally(() => this.#audio.play().catch(EmptyExec))
+                .finally(() => {
+                    this.#audio.playbackRate = this.#audio.defaultPlaybackRate
+                    this.#audio.play().catch(EmptyExec)
+                })
 
             this.#current.ifSome(uuid => this.#notify(uuid, {type: "idle"}))
             this.#current = Option.wrap(uuidAsString)
