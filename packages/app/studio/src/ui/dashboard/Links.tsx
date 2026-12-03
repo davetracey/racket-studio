@@ -13,7 +13,7 @@ type Link = { label: string, href: string, icon: IconSymbol, iconScale?: number 
 
 const links: ReadonlyArray<Link> = [
     {label: "opendaw.org", href: "https://opendaw.org", icon: IconSymbol.OpenDAW, iconScale: 0.9},
-    {label: "GitHub", href: "https://github.com/andremichelle/openDAW", icon: IconSymbol.Github},
+    {label: "GitHub", href: "https://github.com/davetracey/racket-studio", icon: IconSymbol.Github},
     {label: "Discord", href: "https://discord.opendaw.studio/", icon: IconSymbol.Discord},
     {label: "Instagram", href: "https://www.instagram.com/opendaw.studio", icon: IconSymbol.Instagram},
     {label: "LinkedIn", href: "https://www.linkedin.com/company/opendaw-org", icon: IconSymbol.LinkedIn},
