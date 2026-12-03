@@ -61,7 +61,8 @@ const listRooms = () => {
         })
         const settings = doc.getMap("racket")
         rooms.push({name: clip(name, 64), since: doc.createdAt ?? null, people, song,
-            locked: settings.get("locked") === true, host: clip(settings.get("host"), 24)})
+            locked: settings.get("locked") === true, host: clip(settings.get("host"), 24),
+            snapshotAt: doc.snapshot?.at ?? null})
     })
     return rooms.sort((a, b) => (a.since ?? 0) - (b.since ?? 0))
 }
@@ -94,6 +95,46 @@ const readJson = req => new Promise(resolve => {
     })
     req.on("error", () => resolve({}))
 })
+// our fork: the lobby's Play button. A room member's studio uploads a recording of the song so far (Ogg Opus);
+// it lives in memory with the room and goes when the room closes.
+const MaxSnapshotBytes = 16 * 1024 * 1024
+const handleSnapshot = async (req, res, name) => {
+    const doc = openRoom(name)
+    if (!doc) {return sendJson(res, 404, {error: "That room isn't on"})}
+    if (req.method === "PUT") {
+        const chunks = []
+        let size = 0
+        for await (const chunk of req) {
+            size += chunk.length
+            if (size > MaxSnapshotBytes) {return sendJson(res, 413, {error: "Too big"})}
+            chunks.push(chunk)
+        }
+        if (size === 0) {return sendJson(res, 400, {error: "Empty"})}
+        doc.snapshot = {bytes: Buffer.concat(chunks), at: Date.now()}
+        res.writeHead(204, {"Cache-Control": "no-store"})
+        return res.end()
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") {return sendJson(res, 405, {error: "Method not allowed"})}
+    const snapshot = doc.snapshot
+    if (!snapshot) {return sendJson(res, 404, {error: "Nothing to play yet"})}
+    const total = snapshot.bytes.length
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "")
+    if (range) {
+        const start = range[1] === "" ? Math.max(0, total - Number(range[2])) : Number(range[1])
+        const end = range[1] !== "" && range[2] !== "" ? Math.min(Number(range[2]), total - 1) : total - 1
+        if (start > end || start >= total) {
+            res.writeHead(416, {"Content-Range": `bytes */${total}`})
+            return res.end()
+        }
+        res.writeHead(206, {"Content-Type": "audio/ogg", "Accept-Ranges": "bytes", "Cache-Control": "no-store",
+            "Content-Range": `bytes ${start}-${end}/${total}`, "Content-Length": end - start + 1})
+        return res.end(req.method === "HEAD" ? undefined : snapshot.bytes.subarray(start, end + 1))
+    }
+    res.writeHead(200, {"Content-Type": "audio/ogg", "Accept-Ranges": "bytes", "Cache-Control": "no-store",
+        "Content-Length": total})
+    return res.end(req.method === "HEAD" ? undefined : snapshot.bytes)
+}
+
 const handleAsk = async (req, res, name, id) => {
     const doc = openRoom(name)
     if (!doc) {return sendJson(res, 404, {error: "That room isn't on"})}
@@ -131,6 +172,11 @@ const handler = (req, res) => {
     if (req.method === "GET" && (req.url === "/rooms" || req.url?.startsWith("/rooms?"))) {
         res.writeHead(200, {"Content-Type": "application/json", "Cache-Control": "no-store"})
         res.end(JSON.stringify({rooms: listRooms()}))
+        return
+    }
+    const snapshotMatch = (req.url || "").match(/^\/rooms\/([^/?]+)\/snapshot(?:\?.*)?$/)
+    if (snapshotMatch) {
+        handleSnapshot(req, res, decodeURIComponent(snapshotMatch[1])).catch(() => sendJson(res, 500, {error: "failed"}))
         return
     }
     const askMatch = (req.url || "").match(/^\/rooms\/([^/?]+)\/ask(?:\/([A-Za-z0-9_-]+))?$/)

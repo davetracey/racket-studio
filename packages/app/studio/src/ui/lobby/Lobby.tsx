@@ -40,6 +40,7 @@ type Room = {
     song: (RoomSong & { key: string }) | null
     locked?: boolean
     host?: string
+    snapshotAt?: number | null
 }
 
 type Ask = { id: string, state: "waiting" | "refused" }
@@ -75,6 +76,15 @@ const ago = (iso: string): string => {
 const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
 type Drawn = { room: Room, canvas: HTMLCanvasElement, barEl: HTMLElement | null, polledAt: number }
+
+// the room the lobby is playing a recording of, and its player
+const player = new Audio()
+player.preload = "none"
+let playing: string | null = null
+const playingBar = (room: Room): number | null => {
+    if (playing !== room.name || player.paused || room.song === null || room.song.bpm <= 0) {return null}
+    return player.currentTime * room.song.bpm / 60 / 4
+}
 
 const drawRoom = ({room, canvas, polledAt}: Drawn, colours: Record<string, string>, now: number): number => {
     const ratio = window.devicePixelRatio || 1
@@ -118,13 +128,14 @@ const drawRoom = ({room, canvas, polledAt}: Drawn, colours: Record<string, strin
         })
     })
     // playhead: moves between polls at the song's tempo, wraps at the end
-    let bar = song?.bar ?? 0
-    if (song !== null && song.playing && song.bpm > 0) {
+    const heard = playingBar(room)
+    let bar = heard ?? song?.bar ?? 0
+    if (heard === null && song !== null && song.playing && song.bpm > 0) {
         bar += (now - polledAt) / 1000 * song.bpm / 60 / 4
         bar = bar % bars
     }
     if (song !== null) {
-        g.fillStyle = song.playing ? colours.live : colours.ink2
+        g.fillStyle = heard !== null || song.playing ? colours.live : colours.ink2
         g.fillRect(Math.round(x(bar)), top - 4, 2, laneHeight * tracks.length + 4)
     }
     return bar
@@ -161,8 +172,34 @@ export const Lobby = ({lifecycle, service}: Construct) => {
     let lastKey = ""
     let latestSong: { name: string, open: () => void } | null = null
 
+    const agoShort = (at: number): string => {
+        const minutes = Math.round((Date.now() - at) / 60000)
+        return minutes < 1 ? "just now" : minutes < 60 ? `${minutes}m ago` : `${Math.floor(minutes / 60)}h ago`
+    }
+    const togglePlay = (room: Room) => {
+        if (playing === room.name) {
+            player.pause()
+            playing = null
+        } else {
+            player.src = `/live/rooms/${encodeURIComponent(room.name)}/snapshot?at=${room.snapshotAt}`
+            player.currentTime = 0
+            player.play().catch(() => {playing = null})
+            playing = room.name
+        }
+        lastKey = ""
+        poll()
+    }
+    player.onended = () => {
+        playing = null
+        lastKey = ""
+        poll()
+    }
     const startRoom = () => connectRoom(service)
-    const join = (name: string) => connectRoom(service, name)
+    const join = (name: string) => {
+        player.pause()
+        playing = null
+        return connectRoom(service, name)
+    }
     const asks = new Map<string, Ask>()
     const askToJoin = async (room: Room) => {
         const name = me?.name || identity.name || (window.prompt("Your name, so the host knows who's asking") ?? "").trim()
@@ -207,7 +244,7 @@ export const Lobby = ({lifecycle, service}: Construct) => {
 
     const renderRooms = (rooms: ReadonlyArray<Room>, polledAt: number) => {
         const key = JSON.stringify([rooms.map(room => [room.name, room.people, room.song?.bpm, room.song?.key,
-            room.song?.bars, room.song?.tracks, room.locked, room.host]), [...asks.entries()], friends])
+            room.song?.bars, room.song?.tracks, room.locked, room.host, room.snapshotAt]), [...asks.entries()], friends, playing])
         if (key === lastKey) {
             drawn.forEach(entry => {
                 const fresh = rooms.find(room => room.name === entry.room.name)
@@ -295,6 +332,17 @@ export const Lobby = ({lifecycle, service}: Construct) => {
                             }
                             return <button className="btn ask" disabled={true}>
                                 {ask.state === "waiting" ? `Asked ${room.host || "the host"}` : "Not this time"}</button>
+                        })()}
+                        {(() => {
+                            if (!room.snapshotAt) {
+                                return <span className="listen mono quiet">nothing to play yet</span>
+                            }
+                            const isPlaying = playing === room.name
+                            return <button className="listen mono" aria-pressed={String(isPlaying)}
+                                           title={`The song as it was ${agoShort(room.snapshotAt)}. It updates a minute or two after people stop editing.`}
+                                           onclick={() => togglePlay(room)}>
+                                {isPlaying ? "Stop" : "Play"}<span className="as">{` as of ${agoShort(room.snapshotAt)}`}</span>
+                            </button>
                         })()}
                     </div>
                 </article>
@@ -453,6 +501,8 @@ export const Lobby = ({lifecycle, service}: Construct) => {
         terminate: () => {
             clearInterval(interval)
             cancelAnimationFrame(frame)
+            player.pause()
+            playing = null
         }
     })
     return element

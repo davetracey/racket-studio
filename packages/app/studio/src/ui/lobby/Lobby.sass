@@ -203,6 +203,34 @@ component
     &:hover
       background: #fff
 
+  .listen
+    display: flex
+    flex-direction: column
+    align-items: center
+    gap: 2px
+    color: var(--racket-ink2)
+    padding: 2px 0
+    font-size: 12px
+
+    &:hover, &[aria-pressed="true"]
+      color: var(--racket-ink)
+
+    &[aria-pressed="true"]::before
+      content: ""
+      width: 6px
+      height: 6px
+      border-radius: 50%
+      background: var(--racket-live)
+
+    .as
+      font-size: 10px
+      color: var(--racket-ink3)
+
+    &.quiet
+      color: var(--racket-ink3)
+      font-size: 10px
+      text-align: center
+
   .ask
     border: 1px solid var(--racket-ink2)
     color: var(--racket-ink)
