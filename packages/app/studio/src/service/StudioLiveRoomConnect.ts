@@ -15,7 +15,7 @@ import {RoomSignaling} from "@/service/RoomSignaling"
 import {Events} from "@opendaw/lib-dom"
 import {removeAwarenessStates} from "y-protocols/awareness"
 
-const LiveServerUrl = "wss://live.opendaw.studio"
+const LiveServerUrl = `${globalThis.location?.protocol === "https:" ? "wss" : "ws"}://${globalThis.location?.host}/live`
 
 const classifyConnectError = (error: unknown): RoomResultStatus => {
     if (Errors.isAbort(error)) {return "abort"}

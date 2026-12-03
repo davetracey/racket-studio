@@ -13,7 +13,7 @@ import {WebsocketProvider} from "y-websocket"
 export namespace YService {
     const USE_LOCAL_SERVER = false
     const LOCAL_SERVER_URL = "wss://localhost:1234"
-    const ONLINE_SERVER_URL = "wss://live.opendaw.studio"
+    const ONLINE_SERVER_URL = `${globalThis.location?.protocol === "https:" ? "wss" : "ws"}://${globalThis.location?.host}/live`
     const serverUrl = USE_LOCAL_SERVER ? LOCAL_SERVER_URL : ONLINE_SERVER_URL
 
     export type RoomResult = { project: Project, provider: WebsocketProvider }

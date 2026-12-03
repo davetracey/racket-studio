@@ -2,6 +2,7 @@
 
 import {WebSocketServer} from "ws"
 import https from "https"
+import http from "http"
 import fs from "fs"
 import * as number from "lib0/number"
 import {setupWSConnection, ROOM_CLEANUP_DELAY_MS} from "./utils.js"
@@ -12,7 +13,8 @@ const host = process.env.HOST || "0.0.0.0"
 const port = number.parseInt(process.env.PORT || "443")
 const isDev = process.env.NODE_ENV === "development"
 
-const certConfig = isDev ? {
+const plainHttp = process.env.PLAIN_HTTP === "1"
+const certConfig = plainHttp ? null : isDev ? {
     key: fs.readFileSync("../../../certs/localhost-key.pem"),
     cert: fs.readFileSync("../../../certs/localhost.pem"),
 } : {
@@ -28,7 +30,7 @@ const corsAllowedOrigins = [
 
 const agentProxy = createAgentProxy({port: number.parseInt(process.env.AGENT_PORT || "8790")})
 
-const server = https.createServer(certConfig, (req, res) => {
+const handler = (req, res) => {
     if (agentProxy.matches(req)) {
         agentProxy.handleRequest(req, res)
         return
@@ -39,7 +41,8 @@ const server = https.createServer(certConfig, (req, res) => {
     }
     res.writeHead(200, {"Content-Type": "text/plain"})
     res.end("okay")
-})
+}
+const server = plainHttp ? http.createServer(handler) : https.createServer(certConfig, handler)
 
 // Yjs sync WebSocket server
 const wss = new WebSocketServer({noServer: true})
