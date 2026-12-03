@@ -263,6 +263,7 @@ export const setupWSConnection = (conn, req, {docName = (req.url || '').slice(1)
         'https://localhost:8080',
         'https://inspector.yjs.dev'
     ]
+    allowedOrigins.push(...(process.env.EXTRA_ALLOWED_ORIGINS || "").split(",").map(o => o.trim()).filter(Boolean))
     const origin = req.headers.origin
     if (origin && !allowedOrigins.includes(origin)) {
         console.warn('Rejected WS connection from origin:', origin)
