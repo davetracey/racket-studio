@@ -1,1 +1,1 @@
-export enum BrowseScope {Samples, Soundfonts}
+export enum BrowseScope {Samples, Soundfonts, Sounds}

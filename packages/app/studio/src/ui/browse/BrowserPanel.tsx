@@ -7,6 +7,7 @@ import {SampleBrowser} from "@/ui/browse/SampleBrowser.tsx"
 import {BrowseScope} from "@/ui/browse/BrowseScope"
 import {Html} from "@opendaw/lib-dom"
 import {SoundfontBrowser} from "@/ui/browse/SoundfontBrowser"
+import {SoundsBrowser} from "@/ui/browse/SoundsBrowser"
 import {TourAnchors} from "@/ui/tour/TourAnchors"
 import {Colors} from "@opendaw/studio-enums"
 
@@ -25,6 +26,8 @@ export const BrowserPanel = ({lifecycle, service}: Construct) => {
         contentLifecycle.terminate()
         replaceChildren(placeholder, (() => {
             switch (owner.getValue()) {
+                case BrowseScope.Sounds:
+                    return <SoundsBrowser lifecycle={contentLifecycle} service={service}/>
                 case BrowseScope.Samples:
                     return <SampleBrowser lifecycle={contentLifecycle}
                                           service={service}
@@ -42,7 +45,8 @@ export const BrowserPanel = ({lifecycle, service}: Construct) => {
     }))
     const tabs: HTMLElement = (
         <RadioGroup lifecycle={lifecycle} elements={[
-            {value: BrowseScope.Samples, element: <span>Samples</span>},
+            {value: BrowseScope.Sounds, element: <span>Sounds</span>},
+            {value: BrowseScope.Samples, element: <span>Folders</span>},
             {value: BrowseScope.Soundfonts, element: <span>Soundfonts</span>}
         ]} model={scope} appearance={{color: Colors.shadow, activeColor: Colors.orange}}
                     style={{fontSize: "11px", columnGap: "8px", padding: "0.5em 0.75em"}}/>

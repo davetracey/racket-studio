@@ -8,8 +8,7 @@ const BrowserPanel = PanelState.create({
     name: "Browser",
     icon: IconSymbol.Panel,
     panelType: PanelType.BrowserPanel,
-    constrains: {type: "flex", minSize: 300, maxSize: 300, flex: 0},
-    minimized: true
+    constrains: {type: "flex", minSize: 300, maxSize: 300, flex: 0}
 })
 const DevicesPanel = PanelState.create({
     type: "panel",
