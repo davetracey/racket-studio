@@ -97,6 +97,10 @@ export class RoomControls implements Terminable {
         const mode = this.#settings.get("ai")
         return mode === "ask" || mode === "off" ? mode : "on"
     }
+    get hostId(): number | null {
+        const hostId = this.#settings.get("hostId")
+        return typeof hostId === "number" ? hostId : null
+    }
     get isHost(): boolean {return this.#settings.get("hostId") === this.#awareness.clientID}
     get hostIsHere(): boolean {
         const hostId = this.#settings.get("hostId")

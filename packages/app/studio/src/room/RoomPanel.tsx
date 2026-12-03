@@ -35,6 +35,7 @@ type Construct = { lifecycle: Lifecycle, service: StudioService }
 
 export const RoomPanel = ({lifecycle, service}: Construct) => {
     const element: HTMLElement = <div className={className}/>
+    element.dataset.racketPanel = ""
     element.style.display = "none"
     let collapsed = false
     const roomLifecycle = lifecycle.own(new Terminator())
