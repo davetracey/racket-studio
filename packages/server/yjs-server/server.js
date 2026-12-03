@@ -5,7 +5,7 @@ import https from "https"
 import http from "http"
 import fs from "fs"
 import * as number from "lib0/number"
-import {setupWSConnection, ROOM_CLEANUP_DELAY_MS} from "./utils.js"
+import {setupWSConnection, ROOM_CLEANUP_DELAY_MS, docs} from "./utils.js"
 import * as map from 'lib0/map'
 import {createAgentProxy} from "./agent-proxy.js"
 
@@ -30,9 +30,47 @@ const corsAllowedOrigins = [
 
 const agentProxy = createAgentProxy({port: number.parseInt(process.env.AGENT_PORT || "8790")})
 
+const clip = (value, max) => typeof value === "string" ? value.slice(0, max) : ""
+const finite = value => typeof value === "number" && Number.isFinite(value) ? value : null
+
+const listRooms = () => {
+    const rooms = []
+    docs.forEach((doc, name) => {
+        if (doc.conns.size === 0) {return}
+        const people = []
+        let song = null
+        doc.awareness.getStates().forEach(state => {
+            const user = state?.user
+            if (user && typeof user.name === "string") {
+                people.push({name: clip(user.name, 24), color: clip(user.color, 16)})
+            }
+            const room = state?.room
+            if (song === null && room && typeof room === "object") {
+                song = {
+                    bpm: finite(room.bpm), key: clip(room.key, 24), bar: finite(room.bar), bars: finite(room.bars),
+                    playing: room.playing === true,
+                    tracks: Array.isArray(room.tracks) ? room.tracks.slice(0, 8).map(track => ({
+                        name: clip(track?.name, 32),
+                        clips: Array.isArray(track?.clips) ? track.clips.slice(0, 64)
+                            .filter(c => Array.isArray(c) && c.length === 2).map(([a, b]) => [finite(a) ?? 0, finite(b) ?? 0]) : []
+                    })) : []
+                }
+            }
+        })
+        rooms.push({name: clip(name, 64), since: doc.createdAt ?? null, people, song})
+    })
+    return rooms.sort((a, b) => (a.since ?? 0) - (b.since ?? 0))
+}
+
 const handler = (req, res) => {
     if (agentProxy.matches(req)) {
         agentProxy.handleRequest(req, res)
+        return
+    }
+    // our fork: the lobby lists the rooms that are on, who is in them and what they share about their song
+    if (req.method === "GET" && (req.url === "/rooms" || req.url?.startsWith("/rooms?"))) {
+        res.writeHead(200, {"Content-Type": "application/json", "Cache-Control": "no-store"})
+        res.end(JSON.stringify({rooms: listRooms()}))
         return
     }
     const origin = req.headers.origin

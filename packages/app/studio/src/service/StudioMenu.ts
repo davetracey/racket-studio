@@ -27,9 +27,9 @@ export const populateStudioMenu = (service: StudioService) => {
         .setRuntimeChildrenProcedure(parent => {
                 refreshRecentProjects()
                 parent.addMenuItem(
-                    MenuItem.header({label: "openDAW", icon: IconSymbol.OpenDAW, color: Colors.green}),
+                    MenuItem.header({label: "Racket", icon: IconSymbol.OpenDAW, color: Colors.green}),
                     MenuItem.default({
-                        label: "Dashboard",
+                        label: "Rooms",
                         shortcut: Global["workspace-screen-dashboard"].shortcut.format()
                     }).setTriggerProcedure(() => service.closeProject()),
                     MenuItem.default({

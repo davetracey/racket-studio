@@ -9,7 +9,7 @@ import {ModulationPanel} from "@/ui/modulation/ModulationPanel.tsx"
 import {Modular} from "@/ui/modular/Modular.tsx"
 import {DevicePanel} from "@/ui/devices/panel/DevicePanel.tsx"
 import {PanelType} from "@/ui/workspace/PanelType.ts"
-import {Dashboard} from "@/ui/dashboard/Dashboard.tsx"
+import {Lobby} from "@/ui/lobby/Lobby"
 import {ProjectProfileInfo} from "@/ui/info-panel/ProjectProfileInfo.tsx"
 import {BrowserPanel} from "@/ui/browse/BrowserPanel.tsx"
 import {NotePadPanel} from "@/ui/NotePadPanel"
@@ -27,7 +27,7 @@ export const createPanelFactory = (service: StudioService): PanelContentFactory 
     create: (lifecycle: Lifecycle, type: PanelType): JsxValue => {
         switch (type) {
             case PanelType.Dashboard:
-                return (<Dashboard lifecycle={lifecycle} service={service}/>)
+                return (<Lobby lifecycle={lifecycle} service={service}/>)
             case PanelType.Timeline:
                 return (<Timeline lifecycle={lifecycle} service={service}/>)
             case PanelType.ContentEditor:

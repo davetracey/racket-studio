@@ -94,13 +94,13 @@ export const showConnectRoomDialog = (prefillRoomName?: Optional<string>): Promi
         resolve({roomName, userName, userColor: selectedColor})
     }
     const dialog: HTMLDialogElement = (
-        <Dialog headline="Join Live Room"
+        <Dialog headline={hasRoomName ? `Join ${prefillRoomName}` : "Start a room"}
                 icon={IconSymbol.Connected}
                 cancelable={true}
                 buttons={[
                     {text: "Cancel", onClick: handler => handler.close()},
                     {
-                        text: "Connect",
+                        text: hasRoomName ? "Join" : "Start",
                         primary: true,
                         onClick: handler => {
                             approve()
@@ -110,30 +110,24 @@ export const showConnectRoomDialog = (prefillRoomName?: Optional<string>): Promi
                 ]}>
             <div className={className}>
                 <p>
-                    Live rooms let you collaborate with others in real time.
-                    Share the room name and anyone can join your session.
-                </p>
-                <p>
-                    All data is exchanged directly between participants,
-                    nothing is stored on the server.
-                    Assets are kept locally in each user's browser.
+                    {hasRoomName ? "Everyone in the room hears and edits the same song."
+                        : "Pick a name and send the link round. Anyone with the link can join."}
                 </p>
                 <div className="group">
-                    <label>Room Name</label>
+                    <label>Room name</label>
                     {roomInput}
                     {urlPreview}
                 </div>
                 <div className="group">
-                    <label>Your Name</label>
+                    <label>Your name</label>
                     {nameInput}
                 </div>
                 <div className="group">
-                    <label>Your Color</label>
+                    <label>Your colour</label>
                     {colorSwatches}
                 </div>
                 <p style={{color: Colors.orange.toString()}}>
-                    Rooms disappear shortly after the last user leaves.
-                    Make sure to save your project before leaving!
+                    Rooms close shortly after the last person leaves. Save your song before you go.
                 </p>
             </div>
         </Dialog>

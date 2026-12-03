@@ -1,0 +1,330 @@
+import css from "./Lobby.sass?inline"
+import {Lifecycle} from "@opendaw/lib-std"
+import {createElement} from "@opendaw/lib-jsx"
+import {Html} from "@opendaw/lib-dom"
+import {ProjectStorage} from "@opendaw/studio-core"
+import {StudioService} from "@/service/StudioService"
+import {connectRoom} from "@/service/StudioLiveRoomConnect"
+import {readIdentity} from "@/service/RoomAwareness"
+import type {RoomSong} from "@/service/RoomSongSummary"
+
+// Our fork: Racket's first screen. Rooms that are on now, start a room, your songs.
+// Design: TOWPATH/music-studio/lobby (direction "timelines", chosen by Dave 3 Dec 2026).
+
+const className = Html.adoptStyleSheet(css, "Lobby")
+
+// the lobby fills its panel edge to edge: no panel title bar
+const panelChrome = new CSSStyleSheet()
+panelChrome.replaceSync(`[data-panel-type="Dashboard"] > header {display: none !important}`)
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, panelChrome]
+
+const loadFonts = (() => {
+    let done = false
+    return () => {
+        if (done) {return}
+        done = true
+        const faces = [
+            new FontFace("Racket Display", "url(/fonts/racket/anybody.woff2) format('woff2')",
+                {weight: "100 900", stretch: "50% 150%"}),
+            new FontFace("Racket Mono", "url(/fonts/racket/martian-mono.woff2) format('woff2')",
+                {weight: "100 800", stretch: "75% 112.5%"})
+        ]
+        faces.forEach(face => face.load().then(loaded => document.fonts.add(loaded)).catch(() => {}))
+    }
+})()
+
+type Room = {
+    name: string
+    since: number | null
+    people: ReadonlyArray<{ name: string, color: string }>
+    song: (RoomSong & { key: string }) | null
+}
+
+const RoomsUrl = "/live/rooms"
+const PollMs = 4000
+
+const listNames = (names: ReadonlyArray<string>): string =>
+    names.length === 0 ? "Nobody yet"
+        : names.length === 1 ? names[0]
+            : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+
+const onFor = (since: number | null): string => {
+    if (since === null) {return ""}
+    const minutes = Math.max(1, Math.round((Date.now() - since) / 60000))
+    if (minutes < 60) {return `on for ${minutes}m`}
+    const hours = Math.floor(minutes / 60)
+    const rest = minutes % 60
+    return rest === 0 ? `on for ${hours}h` : `on for ${hours}h ${rest}m`
+}
+
+const ago = (iso: string): string => {
+    const then = Date.parse(iso)
+    if (!Number.isFinite(then)) {return ""}
+    const days = Math.floor((Date.now() - then) / 86400000)
+    if (days <= 0) {return "today"}
+    if (days === 1) {return "yesterday"}
+    if (days < 7) {return new Date(then).toLocaleDateString("en-GB", {weekday: "long"})}
+    if (days < 14) {return "last week"}
+    return new Date(then).toLocaleDateString("en-GB", {day: "numeric", month: "short"})
+}
+
+const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+
+type Drawn = { room: Room, canvas: HTMLCanvasElement, barEl: HTMLElement | null, polledAt: number }
+
+const drawRoom = ({room, canvas, polledAt}: Drawn, colours: Record<string, string>, now: number): number => {
+    const ratio = window.devicePixelRatio || 1
+    const width = canvas.clientWidth, height = canvas.clientHeight
+    if (width === 0 || height === 0) {return 0}
+    if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+        canvas.width = Math.round(width * ratio)
+        canvas.height = Math.round(height * ratio)
+    }
+    const g = canvas.getContext("2d")
+    if (g === null) {return 0}
+    g.setTransform(ratio, 0, 0, ratio, 0, 0)
+    g.clearRect(0, 0, width, height)
+    const song = room.song
+    const bars = song?.bars ?? 8
+    const tracks = song?.tracks.length ? song.tracks : [{name: "", clips: []}]
+    const top = 14, bottom = height - 4
+    const laneHeight = Math.min(26, (bottom - top) / tracks.length)
+    const x = (bar: number) => (bar / bars) * width
+    // bar numbers and grid
+    g.font = `10px "Racket Mono", ui-monospace, monospace`
+    g.textBaseline = "top"
+    const every = bars <= 16 ? 1 : bars <= 32 ? 4 : bars <= 64 ? 8 : 16
+    for (let bar = 0; bar < bars; bar += every) {
+        g.fillStyle = colours.line
+        g.fillRect(Math.round(x(bar)), top, 1, laneHeight * tracks.length)
+        if (bar % (every * (bars > 16 ? 1 : 4)) === 0) {
+            g.fillStyle = colours.ink3
+            g.fillText(String(bar + 1), x(bar) + 3, 0)
+        }
+    }
+    // clips
+    tracks.forEach((track, index) => {
+        const y = top + index * laneHeight
+        g.fillStyle = colours.lane
+        g.fillRect(0, y + laneHeight - 1, width, 1)
+        g.fillStyle = colours.clip
+        track.clips.forEach(([start, end]) => {
+            const left = x(start), right = x(end)
+            g.fillRect(left + 1, y + 3, Math.max(2, right - left - 2), laneHeight - 6)
+        })
+    })
+    // playhead: moves between polls at the song's tempo, wraps at the end
+    let bar = song?.bar ?? 0
+    if (song !== null && song.playing && song.bpm > 0) {
+        bar += (now - polledAt) / 1000 * song.bpm / 60 / 4
+        bar = bar % bars
+    }
+    if (song !== null) {
+        g.fillStyle = song.playing ? colours.live : colours.ink2
+        g.fillRect(Math.round(x(bar)), top - 4, 2, laneHeight * tracks.length + 4)
+    }
+    return bar
+}
+
+type Construct = {
+    lifecycle: Lifecycle
+    service: StudioService
+}
+
+export const Lobby = ({lifecycle, service}: Construct) => {
+    loadFonts()
+    const identity = readIdentity()
+    const roomsEl: HTMLElement = <section className="rooms" aria-label="Rooms on now"/>
+    const hintEl: HTMLElement = <span className="hint mono"/>
+    const songsEl: HTMLElement = <ul className="list songs mono"/>
+    const peopleEl: HTMLElement = <ul className="list people mono"/>
+    const peopleCountEl: HTMLElement = <span className="mono"/>
+    let drawn: Array<Drawn> = []
+    let lastKey = ""
+    let latestSong: { name: string, open: () => void } | null = null
+
+    const startRoom = () => connectRoom(service)
+    const join = (name: string) => connectRoom(service, name)
+
+    const renderRooms = (rooms: ReadonlyArray<Room>, polledAt: number) => {
+        const key = JSON.stringify(rooms.map(room => [room.name, room.people, room.song?.bpm, room.song?.key,
+            room.song?.bars, room.song?.tracks]))
+        if (key === lastKey) {
+            drawn.forEach(entry => {
+                const fresh = rooms.find(room => room.name === entry.room.name)
+                if (fresh !== undefined) {
+                    entry.room = fresh
+                    entry.polledAt = polledAt
+                }
+            })
+            return
+        }
+        lastKey = key
+        roomsEl.replaceChildren()
+        drawn = []
+        const inRooms = rooms.reduce((sum, room) => sum + room.people.length, 0)
+        hintEl.textContent = rooms.length === 0 ? "Nobody is in a room yet."
+            : `${rooms.length} ${rooms.length === 1 ? "room" : "rooms"} on, ${inRooms} ${inRooms === 1 ? "person" : "people"} in.`
+        peopleCountEl.textContent = inRooms === 0 ? "nobody in" : `${inRooms} in`
+        peopleEl.replaceChildren(...(rooms.length === 0
+            ? [<li className="off"><i/><span className="fn">Nobody</span><span className="st">in a room right now</span></li>]
+            : rooms.flatMap(room => room.people.map(person => (
+                <li><i className="in" style={{backgroundColor: person.color || ""}}/>
+                    <span className="fn">{person.name}</span><span className="st">in {room.name}</span></li>
+            )))))
+        if (rooms.length === 0) {
+            roomsEl.classList.add("is-empty")
+            roomsEl.appendChild(
+                <div className="empty">
+                    <div>
+                        <h2>Quiet in here.</h2>
+                        <p>Start a room and send the link round.{latestSong === null ? "" : ` Or pick up where you left off with ${latestSong.name}.`}</p>
+                    </div>
+                    <div className="acts">
+                        <button className="btn join" onclick={startRoom}>Start a room</button>
+                        {latestSong === null ? <span/> : (
+                            <button className="btn ghost" onclick={latestSong.open}>Open {latestSong.name}</button>
+                        )}
+                    </div>
+                </div>
+            )
+            return
+        }
+        roomsEl.classList.remove("is-empty")
+        rooms.forEach(room => {
+            const song = room.song
+            const barEl: HTMLElement = <b className="barno">1</b>
+            const canvas: HTMLCanvasElement = <canvas className="arr" aria-label={`${room.name}: the song's tracks`}/>
+            roomsEl.appendChild(
+                <article className="room">
+                    <div className="meta">
+                        <h2 className="rname">{room.name}</h2>
+                        <p className="who">{listNames(room.people.map(person => person.name))}</p>
+                        <p className="spec mono">
+                            {song === null ? <span>song details show once someone opens the studio</span> : [
+                                <span>{`${song.bpm} BPM`}</span>,
+                                <span>{song.key}</span>,
+                                <span>bar {barEl} of {String(song.bars)}</span>
+                            ]}
+                            <span>{onFor(room.since)}</span>
+                        </p>
+                    </div>
+                    {canvas}
+                    <div className="acts">
+                        <button className="btn join" onclick={() => join(room.name)}>Join</button>
+                    </div>
+                </article>
+            )
+            drawn.push({room, canvas, barEl: song === null ? null : barEl, polledAt})
+        })
+        roomsEl.appendChild(
+            <article className="room start">
+                <div className="meta">
+                    <h2 className="rname">Start a room</h2>
+                    <p className="status">Pick a name and send the link round.</p>
+                </div>
+                <div className="arr"/>
+                <div className="acts">
+                    <button className="btn ghost" onclick={startRoom}>Start</button>
+                </div>
+            </article>
+        )
+    }
+
+    const poll = async () => {
+        try {
+            const response = await fetch(RoomsUrl, {cache: "no-store"})
+            if (!response.ok) {throw new Error(String(response.status))}
+            const json = await response.json() as { rooms: ReadonlyArray<Room> }
+            renderRooms(json.rooms ?? [], performance.now())
+        } catch (_) {
+            hintEl.textContent = "Can't reach the rooms right now."
+        }
+    }
+
+    const loadSongs = async () => {
+        const list = await ProjectStorage.listProjects().catch(() => [] as ProjectStorage.List)
+        const sorted = [...list].sort((a, b) => b.meta.modified.localeCompare(a.meta.modified)).slice(0, 8)
+        const open = (entry: ProjectStorage.ListEntry) => () => service.projectProfileService.load(entry.uuid, entry.meta)
+        latestSong = sorted.length === 0 ? null : {name: sorted[0].meta.name || "Untitled", open: open(sorted[0])}
+        songsEl.replaceChildren(...(sorted.length === 0
+            ? [<li className="none"><span>No songs yet. Start a room, or make one on your own.</span></li>]
+            : sorted.map(entry => (
+                <li>
+                    <button className="open" onclick={open(entry)}>Open</button>
+                    <span className="tn">{entry.meta.name || "Untitled"}</span>
+                    <span className="when">{ago(entry.meta.modified)}</span>
+                </li>
+            ))))
+    }
+
+    let frame = 0
+    const colours: Record<string, string> = {}
+    const animate = (now: number) => {
+        frame = requestAnimationFrame(animate)
+        if (colours.ink === undefined) {
+            colours.ink = cssVar("--racket-ink") || "#eeece5"
+            colours.ink2 = cssVar("--racket-ink2") || "#a9a79f"
+            colours.ink3 = cssVar("--racket-ink3") || "#83827b"
+            colours.line = "#22221f"
+            colours.lane = "#1a1a18"
+            colours.clip = "#5d5c56"
+            colours.live = "#ff3b2f"
+        }
+        drawn.forEach(entry => {
+            const bar = drawRoom(entry, colours, now)
+            if (entry.barEl !== null) {entry.barEl.textContent = String(Math.floor(bar) + 1)}
+        })
+    }
+
+    const element: HTMLElement = (
+        <div className={className}>
+            <div className="wrap">
+                <header className="top">
+                    <div className="mark" aria-label="Racket">Racket</div>
+                    <nav className="mono" aria-label="Main">
+                        <a href="#" aria-current="page" onclick={(event: Event) => event.preventDefault()}>Rooms</a>
+                        <a href="#" onclick={(event: Event) => {
+                            event.preventDefault()
+                            service.newProject()
+                        }}>Studio on your own</a>
+                    </nav>
+                    <div className="me mono">
+                        {identity.name.length > 0 ? <span>You're <b>{identity.name}</b></span> : <span/>}
+                    </div>
+                </header>
+                <div className="bar">
+                    <h2>On now</h2>
+                    {hintEl}
+                </div>
+                {roomsEl}
+                <div className="lower">
+                    <section>
+                        <h3>Your songs <span className="mono">saved in this browser, newest first</span></h3>
+                        {songsEl}
+                    </section>
+                    <section>
+                        <h3>In rooms now {peopleCountEl}</h3>
+                        {peopleEl}
+                    </section>
+                </div>
+                <footer className="mono">
+                    <span>Rooms close shortly after the last person leaves. Save your song before you go.</span>
+                    <span>made by Towpath Studio · built on <a href="https://opendaw.org" target="_blank">openDAW</a> · <a
+                        href="https://github.com/davetracey/racket-studio" target="_blank">source</a></span>
+                </footer>
+            </div>
+        </div>
+    )
+
+    loadSongs().finally(() => poll())
+    const interval = setInterval(poll, PollMs)
+    frame = requestAnimationFrame(animate)
+    lifecycle.own({
+        terminate: () => {
+            clearInterval(interval)
+            cancelAnimationFrame(frame)
+        }
+    })
+    return element
+}

@@ -25,7 +25,7 @@ export namespace SpotlightStudioEntries {
     export const places = (service: StudioService): ReadonlyArray<SpotlightEntry> => {
         const navigate = (path: string) => () => RouteLocation.get().navigateTo(path)
         const places: ReadonlyArray<Place> = [
-            {name: "Dashboard", keywords: ["Home", "Projects"], icon: IconSymbol.OpenDAW, open: () => service.switchScreen("dashboard")},
+            {name: "Rooms", keywords: ["Home", "Projects", "Lobby", "Dashboard"], icon: IconSymbol.OpenDAW, open: () => service.switchScreen("dashboard")},
             {name: "Scripting", keywords: ["Code Editor"], icon: IconSymbol.Code, open: navigate("/scripting")},
             {name: "Preferences", keywords: ["Settings"], icon: IconSymbol.System, open: navigate("/preferences")},
             {name: "Storage", keywords: ["Samples", "Files"], icon: IconSymbol.Folder, open: navigate("/storage")},

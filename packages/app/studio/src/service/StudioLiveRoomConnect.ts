@@ -12,6 +12,7 @@ import {FollowService} from "@/follow/FollowService"
 import {StudioFollowHost} from "@/follow/StudioFollowHost"
 import {asFollowMessage, FollowMessage} from "@/follow/FollowTypes"
 import {RoomSignaling} from "@/service/RoomSignaling"
+import {publishRoomSong} from "@/service/RoomSongSummary"
 import {Events} from "@opendaw/lib-dom"
 import {removeAwarenessStates} from "y-protocols/awareness"
 
@@ -96,6 +97,7 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
         terminator.own({terminate: () => window.removeEventListener("pagehide", pagehideHandler)})
         const roomAwareness = new RoomAwareness(provider.awareness, roomName, userName, userColor)
         terminator.own(roomAwareness)
+        terminator.own(publishRoomSong(provider.awareness, project))
         terminator.own(Events.subscribe(window, "pointermove", (event: PointerEvent) => {
             const target = event.target
             if (target instanceof Element) {

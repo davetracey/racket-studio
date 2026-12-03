@@ -154,6 +154,7 @@ export const getYDoc = (docname, gc = true) => map.setIfUndefined(docs, docname,
     if (persistence !== null) {
         persistence.bindState(docname, doc)
     }
+    doc.createdAt = Date.now() // our fork: lobby shows how long a room has been on
     docs.set(docname, doc)
     return doc
 })

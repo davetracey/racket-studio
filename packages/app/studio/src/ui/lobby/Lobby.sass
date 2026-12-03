@@ -1,0 +1,399 @@
+// Racket lobby, ported from TOWPATH/music-studio/lobby (direction "timelines")
+component
+  --racket-bg: #0b0b0a
+  --racket-bg2: #131312
+  --racket-ink: #eeece5
+  --racket-ink2: #a9a79f
+  --racket-ink3: #83827b
+  --racket-dim: #55544f
+  --racket-line: #22221f
+  --racket-live: #ff3b2f
+  --racket-disp: "Racket Display", system-ui, sans-serif
+  --racket-mono: "Racket Mono", ui-monospace, monospace
+  flex: 1
+  min-height: 0
+  overflow-y: auto
+  border: 0 !important
+  background: var(--racket-bg)
+  color: var(--racket-ink)
+  font-family: var(--racket-disp)
+  font-weight: 400
+  -webkit-font-smoothing: antialiased
+
+  *
+    box-sizing: border-box
+
+  h2, h3, p, ul
+    margin: 0
+    padding: 0
+
+  button
+    font: inherit
+    color: inherit
+    background: none
+    border: 0
+    cursor: pointer
+    padding: 0
+
+  :focus-visible
+    outline: 1px solid var(--racket-ink)
+    outline-offset: 3px
+
+  .mono
+    font-family: var(--racket-mono)
+    font-stretch: 87.5%
+    font-size: 11px
+
+  .wrap
+    max-width: 1440px
+    margin: 0 auto
+    padding: 0 32px
+
+  header.top
+    display: flex
+    align-items: center
+    gap: 44px
+    height: 64px
+    border-bottom: 1px solid var(--racket-line)
+
+    .mark
+      font-size: 40px
+      line-height: 1
+      font-weight: 900
+      font-stretch: 58%
+      min-width: 130px
+
+    nav
+      display: flex
+      gap: 26px
+
+      a
+        color: var(--racket-ink3)
+        text-decoration: none
+
+        &[aria-current], &:hover
+          color: var(--racket-ink)
+
+    .me
+      margin-left: auto
+      color: var(--racket-ink2)
+
+      b
+        color: var(--racket-ink)
+        font-weight: 500
+
+  .bar
+    display: flex
+    align-items: baseline
+    gap: 20px
+    padding: 14px 0 8px
+
+    h2
+      font-size: 15px
+      font-weight: 600
+
+    .hint
+      color: var(--racket-ink3)
+
+  .rooms
+    border-top: 1px solid var(--racket-line)
+
+    &.is-empty
+      border-top: 0
+
+  .room
+    display: grid
+    grid-template-columns: 320px 1fr 116px
+    gap: 28px
+    align-items: center
+    padding: 10px 0
+    border-bottom: 1px solid var(--racket-line)
+    transition: background .25s
+
+    &:hover, &:focus-within
+      background: var(--racket-bg2)
+
+    .meta
+      padding-left: 2px
+      min-width: 0
+
+    .rname
+      font-size: 33px
+      line-height: .92
+      font-weight: 760
+      font-stretch: 78%
+      white-space: nowrap
+      overflow: hidden
+      text-overflow: ellipsis
+
+    .who
+      margin-top: 9px
+      font-size: 16px
+      font-stretch: 96%
+      line-height: 1.25
+
+    .spec
+      color: var(--racket-ink2)
+      margin-top: 7px
+      display: flex
+      flex-wrap: wrap
+      gap: 4px 14px
+
+      b
+        color: var(--racket-ink)
+        font-weight: 500
+
+    .status
+      font-size: 14px
+      color: var(--racket-ink2)
+      margin-top: 8px
+      font-stretch: 96%
+
+    .arr
+      width: 100%
+      height: 114px
+      display: block
+
+    .acts
+      display: flex
+      flex-direction: column
+      align-items: stretch
+      gap: 10px
+      padding-right: 2px
+
+    &.start
+      padding: 8px 0
+
+      .rname
+        color: transparent
+        -webkit-text-stroke: 1px var(--racket-ink2)
+
+      &:hover .rname
+        -webkit-text-stroke-color: var(--racket-ink)
+
+      .arr
+        height: 40px
+
+  .btn
+    padding: 12px 0
+    border-radius: 2px
+    font-family: var(--racket-mono)
+    font-stretch: 87.5%
+    font-size: 12px
+    font-weight: 600
+    text-align: center
+
+  .join
+    background: var(--racket-ink)
+    color: var(--racket-bg)
+
+    &:hover
+      background: #fff
+
+  .ghost
+    border: 1px solid var(--racket-ink3)
+    color: var(--racket-ink)
+
+    &:hover
+      border-color: var(--racket-ink)
+
+  .empty
+    padding: 44px 0 40px
+    border-bottom: 1px solid var(--racket-line)
+    display: grid
+    grid-template-columns: 1fr auto
+    gap: 28px
+    align-items: end
+
+    h2
+      font-size: 64px
+      line-height: .9
+      font-weight: 800
+      font-stretch: 72%
+
+    p
+      font-size: 16px
+      color: var(--racket-ink2)
+      margin-top: 16px
+      max-width: 520px
+      line-height: 1.4
+      font-stretch: 96%
+
+    .acts
+      display: flex
+      gap: 14px
+
+    .btn
+      padding: 14px 26px
+
+  .lower
+    display: grid
+    grid-template-columns: 1.6fr 1fr
+    gap: 64px
+    padding: 16px 0 2px
+
+    h3
+      font-size: 15px
+      font-weight: 600
+      display: flex
+      gap: 16px
+      align-items: baseline
+      margin-bottom: 10px
+
+      .mono
+        color: var(--racket-ink3)
+        font-weight: 400
+
+  .list
+    list-style: none
+    border-top: 1px solid var(--racket-line)
+
+    li
+      display: grid
+      align-items: center
+      border-bottom: 1px solid var(--racket-line)
+      height: 31px
+      gap: 18px
+
+  .songs li
+    grid-template-columns: 52px minmax(0, 1fr) 90px
+
+    &.none
+      grid-template-columns: 1fr
+      color: var(--racket-ink3)
+
+    .open
+      color: var(--racket-ink2)
+      text-align: left
+
+      &:hover
+        color: var(--racket-ink)
+
+    .tn
+      font-family: var(--racket-disp)
+      font-size: 15px
+      font-stretch: 96%
+      white-space: nowrap
+      overflow: hidden
+      text-overflow: ellipsis
+
+    .when
+      color: var(--racket-ink3)
+      text-align: right
+
+  .people li
+    grid-template-columns: 10px 90px minmax(0, 1fr)
+
+    i
+      width: 6px
+      height: 6px
+      border-radius: 50%
+      background: var(--racket-dim)
+
+    .fn
+      font-family: var(--racket-disp)
+      font-size: 15px
+      font-stretch: 96%
+      white-space: nowrap
+      overflow: hidden
+      text-overflow: ellipsis
+
+    .st
+      color: var(--racket-ink2)
+      white-space: nowrap
+      overflow: hidden
+      text-overflow: ellipsis
+
+    &.off .fn, &.off .st
+      color: var(--racket-ink3)
+
+  footer
+    display: flex
+    justify-content: space-between
+    gap: 20px
+    color: var(--racket-ink3)
+    padding: 24px 0 18px
+
+    a
+      color: inherit
+
+  @media (max-width: 1180px)
+    .wrap
+      padding: 0 24px
+
+    .room
+      grid-template-columns: 262px 1fr 100px
+      gap: 22px
+
+      .rname
+        font-size: 29px
+
+    .lower
+      gap: 40px
+      grid-template-columns: 1.4fr 1fr
+
+  @media (max-width: 760px)
+    .wrap
+      padding: 0 16px
+
+    header.top
+      flex-wrap: wrap
+      height: auto
+      padding: 12px 0 10px
+      gap: 10px 20px
+
+      .mark
+        font-size: 36px
+        min-width: 0
+
+      nav
+        order: 3
+        width: 100%
+
+    .bar
+      flex-wrap: wrap
+      gap: 6px 14px
+      padding: 18px 0 10px
+
+    .room
+      grid-template-columns: 1fr 96px
+      grid-template-areas: "meta acts" "arr arr"
+      gap: 14px
+      padding: 18px 0 16px
+
+      .meta
+        grid-area: meta
+
+      .acts
+        grid-area: acts
+        align-self: start
+
+      .arr
+        grid-area: arr
+        height: 96px
+
+      .rname
+        font-size: 28px
+        white-space: normal
+
+      &.start .arr
+        display: none
+
+    .empty
+      grid-template-columns: 1fr
+      padding: 32px 0
+
+      h2
+        font-size: 48px
+
+    .lower
+      grid-template-columns: 1fr
+      gap: 28px
+
+    footer
+      flex-direction: column
+      gap: 6px
+
+  @media (prefers-reduced-motion: reduce)
+    .room
+      transition: none

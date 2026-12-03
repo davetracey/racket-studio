@@ -48,11 +48,19 @@ export const App = (service: StudioService) => {
     }
     const header: HTMLElement = <Header lifecycle={new Terminator()} service={service}/>
     const footer: HTMLElement = <Footer lifecycle={terminator} service={service}/>
+    // our fork: the Racket lobby (the dashboard screen) has its own top bar, so the studio bars hide there
+    let currentPath = "/"
+    const updateChrome = () => {
+        const standalone = StandaloneRoutes.has(currentPath)
+        const lobby = service.layout.screen.getValue() === "dashboard"
+        header.classList.toggle("hidden", standalone || currentPath === DemoModeRoute || lobby)
+        footer.classList.toggle("hidden", standalone || currentPath === DemoModeRoute || lobby)
+    }
     terminator.own(RouteLocation.get().catchupAndSubscribe(({path}) => {
-        const standalone = StandaloneRoutes.has(path)
-        header.classList.toggle("hidden", standalone || path === DemoModeRoute)
-        footer.classList.toggle("hidden", standalone || path === DemoModeRoute)
+        currentPath = path
+        updateChrome()
     }))
+    terminator.own(service.layout.screen.catchupAndSubscribe(() => updateChrome()))
     return (
         <Frag>
             <RoomStatus lifecycle={terminator} service={service}/>
