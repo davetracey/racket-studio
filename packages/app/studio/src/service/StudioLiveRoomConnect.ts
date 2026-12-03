@@ -13,6 +13,7 @@ import {StudioFollowHost} from "@/follow/StudioFollowHost"
 import {asFollowMessage, FollowMessage} from "@/follow/FollowTypes"
 import {RoomSignaling} from "@/service/RoomSignaling"
 import {publishRoomSong} from "@/service/RoomSongSummary"
+import {RoomControls} from "@/room/RoomControls"
 import {Events} from "@opendaw/lib-dom"
 import {removeAwarenessStates} from "y-protocols/awareness"
 
@@ -25,7 +26,25 @@ const classifyConnectError = (error: unknown): RoomResultStatus => {
     return "unknown"
 }
 
-export const connectRoom = async (service: StudioService, prefillRoomName?: Optional<string>): Promise<void> => {
+// our fork: each person keeps a member key per room (lets them back into a locked room); a ticket is a host-approved ask
+const memberKeyFor = (roomName: string): string => {
+    const storageKey = `racket-member:${roomName}`
+    const existing = sessionStorage.getItem(storageKey)
+    if (existing !== null) {return existing}
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("")
+    sessionStorage.setItem(storageKey, key)
+    return key
+}
+
+const roomIsLocked = async (roomName: string): Promise<boolean> => {
+    const {status, value} = await Promises.tryCatch(fetch("/live/rooms", {cache: "no-store"}).then(response => response.json()))
+    if (status === "rejected") {return false}
+    const rooms: unknown = Reflect.get(value ?? {}, "rooms")
+    return Array.isArray(rooms) && rooms.some(room => room?.name === roomName && room?.locked === true)
+}
+
+export const connectRoom = async (service: StudioService, prefillRoomName?: Optional<string>,
+                                  ticket?: Optional<string>): Promise<void> => {
     if (!isDefined(window.RTCPeerConnection)) {
         return RuntimeNotifier.info({
             headline: "Live Rooms Unavailable",
@@ -45,7 +64,8 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
     const sourceCover = sourceProfile.flatMap(profile => profile.cover)
     const sourceCoverId = sourceProfile.mapOr(profile => profile.coverId, "")
     const {status, value: roomResult, error} = await Promises.tryCatch(
-        YService.getOrCreateRoom(sourceProfile.map(profile => profile.project), service, roomName))
+        YService.getOrCreateRoom(sourceProfile.map(profile => profile.project), service, roomName,
+            {key: memberKeyFor(roomName), ...(isDefined(ticket) ? {ticket} : {})}))
     if (status === "resolved") {
         reportRoomResult(sessionId, "success")
         const heartbeat = startRoomDurationHeartbeat(sessionId)
@@ -98,6 +118,7 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
         const roomAwareness = new RoomAwareness(provider.awareness, roomName, userName, userColor)
         terminator.own(roomAwareness)
         terminator.own(publishRoomSong(provider.awareness, project))
+        terminator.own(new RoomControls(provider.doc, provider.awareness, userName, memberKeyFor(roomName), project.editing))
         terminator.own(Events.subscribe(window, "pointermove", (event: PointerEvent) => {
             const target = event.target
             if (target instanceof Element) {
@@ -157,7 +178,11 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
     } else {
         reportRoomResult(sessionId, classifyConnectError(error))
         console.warn(error)
-        RuntimeNotifier.notify({message: "Could not connect to room.", icon: "Warning"})
+        const locked = await roomIsLocked(roomName)
+        RuntimeNotifier.notify({
+            message: locked ? "This room is locked. Ask to join from the Rooms page." : "Could not connect to room.",
+            icon: "Warning"
+        })
     }
     progressDialog.terminate()
 }

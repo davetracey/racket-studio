@@ -12,7 +12,6 @@ import {
     tryCatch,
     UUID
 } from "@opendaw/lib-std"
-import {Browser} from "@opendaw/lib-dom"
 import {Promises} from "@opendaw/lib-runtime"
 import {Vertex} from "@opendaw/lib-box"
 import {ppqn} from "@opendaw/lib-dsp"
@@ -22,6 +21,7 @@ import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentTask} from "@/script/AgentTask"
 import {AgentTaskDialog} from "@/script/AgentTaskDialog"
 import {AgentTexts} from "@/script/AgentTexts"
+import {RoomControls} from "@/room/RoomControls"
 
 export type AgentConnectionState = "off" | "waiting" | "connected"
 
@@ -76,8 +76,9 @@ const describe = (vertex: Vertex): AgentObject =>
 
 export class AgentConnection {
     static readonly LocalUrl = "ws://127.0.0.1:8790"
-    static readonly ServerUrl = Browser.isLocalHost() ? "ws://127.0.0.1:8791/agent/studio" : "wss://live.opendaw.studio/agent/studio"
-    static readonly ServerMcpUrl = Browser.isLocalHost() ? "http://127.0.0.1:8791/agent/mcp" : "https://live.opendaw.studio/agent/mcp"
+    // our fork: the relay runs behind our own site, next to Live Rooms
+    static readonly ServerUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live/agent/studio`
+    static readonly ServerMcpUrl = `${location.origin}/live/agent/mcp`
     static readonly TokenKey = "agent-relay-token"
     static readonly ModeKey = "agent-relay-mode"
     static readonly RetryMillis = 2000
@@ -252,6 +253,7 @@ export class AgentConnection {
             this.#task = Option.None
             dialog.terminate()
             task.finish()
+            RoomControls.current?.agentTaskEnded()
         })
     }
 
@@ -274,6 +276,13 @@ export class AgentConnection {
     async #runInTask(code: string): Promise<AgentRunResult> {
         if (this.#cancelled) {return {result: null, error: AgentConnection.CancelledMessage}}
         if (this.#task.isEmpty()) {this.#beginTask(AgentConnection.ChangingTitle)}
+        const room = RoomControls.current
+        if (room !== null) {
+            const title = this.#task.mapOr(({task}) => task.title.getValue(), AgentConnection.ChangingTitle)
+            const verdict = await room.beforeAgentChange(title, () => this.#cancel())
+            if (verdict !== null) {return {result: null, error: verdict}}
+            if (this.#cancelled) {return {result: null, error: AgentConnection.CancelledMessage}}
+        }
         this.#countCall()
         const outcome = await this.#run(code)
         this.#touch()

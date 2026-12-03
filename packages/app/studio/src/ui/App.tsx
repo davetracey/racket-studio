@@ -7,6 +7,7 @@ import {IconsPage} from "@/ui/pages/IconsPage.tsx"
 import {AutomationPage} from "@/ui/pages/AutomationPage.tsx"
 import {SampleUploadPage} from "@/ui/pages/SampleUploadPage.tsx"
 import {Footer} from "@/ui/Footer"
+import {RoomPanel} from "@/room/RoomPanel"
 import {RoomStatus} from "@/ui/RoomStatus"
 import {ChatOverlay} from "@/ui/ChatOverlay"
 import {ColorsPage} from "@/ui/pages/ColorsPage"
@@ -64,6 +65,7 @@ export const App = (service: StudioService) => {
     return (
         <Frag>
             <RoomStatus lifecycle={terminator} service={service}/>
+            <RoomPanel lifecycle={terminator} service={service}/>
             {header}
             <Router
                 runtime={terminator}

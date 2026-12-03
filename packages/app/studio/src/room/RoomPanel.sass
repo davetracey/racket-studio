@@ -1,0 +1,117 @@
+// Racket room card, same quiet look as the lobby: dark, one red only for what's live
+component
+  position: fixed
+  right: 12px
+  bottom: 34px
+  z-index: 900
+  width: 300px
+  max-height: 60vh
+  overflow-y: auto
+  display: flex
+  flex-direction: column
+  background: #131312
+  border: 1px solid #2c2c28
+  border-radius: 3px
+  color: #eeece5
+  font-size: 11px
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .45)
+
+  button
+    font: inherit
+    color: inherit
+    background: none
+    cursor: pointer
+
+  .head
+    display: flex
+    align-items: baseline
+    gap: 8px
+    padding: 8px 10px
+    cursor: pointer
+    user-select: none
+
+    .title
+      font-weight: 600
+      font-size: 12px
+
+    .sum
+      flex: 1
+      color: #a9a79f
+      white-space: nowrap
+      overflow: hidden
+      text-overflow: ellipsis
+
+    .fold
+      color: #83827b
+
+  .settings
+    padding: 0 10px 6px
+
+    &:empty
+      display: none
+
+    .row
+      display: flex
+      align-items: center
+      gap: 4px
+      padding: 3px 0
+
+      .label
+        width: 64px
+        color: #83827b
+
+    .hint
+      margin: 6px 0 2px
+      color: #83827b
+      line-height: 1.4
+
+  .btn
+    border: 1px solid #3a3a35
+    border-radius: 2px
+    padding: 3px 8px
+    white-space: nowrap
+
+    &:hover
+      border-color: #a9a79f
+
+    &.on, &.solid
+      background: #eeece5
+      color: #0b0b0a
+      border-color: #eeece5
+
+    &.quiet
+      border-color: transparent
+      color: #83827b
+
+  .item
+    display: flex
+    flex-direction: column
+    gap: 6px
+    padding: 8px 10px
+    border-top: 1px solid #22221f
+
+    .line
+      line-height: 1.35
+
+    .note
+      color: #83827b
+
+    .acts
+      display: flex
+      gap: 4px
+
+    &.ask .line, &.asking .line
+      color: #fff
+
+    &.working .line::before
+      content: ""
+      display: inline-block
+      width: 6px
+      height: 6px
+      margin-right: 6px
+      border-radius: 50%
+      background: #ff3b2f
+      vertical-align: 1px
+
+    &.undone .line, &.refused .line, &.expired .line
+      color: #83827b

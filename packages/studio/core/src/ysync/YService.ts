@@ -20,10 +20,11 @@ export namespace YService {
 
     export const getOrCreateRoom = async (optProject: Option<Project>,
                                           env: ProjectEnv,
-                                          roomName: string): Promise<RoomResult> => {
+                                          roomName: string,
+                                          params: Record<string, string> = {}): Promise<RoomResult> => {
         if (roomName === "signaling") {return panic("Invalid room name: signaling")}
         const doc = new Y.Doc()
-        const provider: WebsocketProvider = new WebsocketProvider(serverUrl, roomName, doc)
+        const provider: WebsocketProvider = new WebsocketProvider(serverUrl, roomName, doc, {params})
         console.debug("clientID:", doc.clientID)
         console.debug("Provider url:", provider.url)
         if (!provider.synced) {
@@ -36,6 +37,10 @@ export namespace YService {
             }
             provider.on("sync", onSync)
             await Promises.timeout(promise, TimeSpan.seconds(10), "Timeout 'synced'")
+                .catch(error => {
+                    provider.destroy()
+                    throw error
+                })
         }
         const boxes = doc.getMap("boxes")
         const isRoomEmpty = boxes.size === 0

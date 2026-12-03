@@ -7,6 +7,7 @@ import fs from "fs"
 import * as number from "lib0/number"
 import {setupWSConnection, ROOM_CLEANUP_DELAY_MS, docs} from "./utils.js"
 import * as map from 'lib0/map'
+import {randomBytes} from "crypto"
 import {createAgentProxy} from "./agent-proxy.js"
 
 const host = process.env.HOST || "0.0.0.0"
@@ -57,9 +58,58 @@ const listRooms = () => {
                 }
             }
         })
-        rooms.push({name: clip(name, 64), since: doc.createdAt ?? null, people, song})
+        const settings = doc.getMap("racket")
+        rooms.push({name: clip(name, 64), since: doc.createdAt ?? null, people, song,
+            locked: settings.get("locked") === true, host: clip(settings.get("host"), 24)})
     })
     return rooms.sort((a, b) => (a.since ?? 0) - (b.since ?? 0))
+}
+
+// our fork: a locked room only lets in its members (they hold a member key) and people the host let in
+const isLocked = doc => doc.getMap("racket").get("locked") === true
+const mayEnter = (doc, params) => {
+    const key = params.get("key")
+    if (key && doc.getMap("racket-members").has(key)) {return true}
+    const ticket = params.get("ticket")
+    const ask = ticket ? doc.getMap("racket-asks").get(ticket) : undefined
+    return ask?.status === "allowed"
+}
+const openRoom = name => {
+    const doc = docs.get(name)
+    return doc && doc.conns.size > 0 ? doc : null
+}
+const sendJson = (res, status, body) => {
+    res.writeHead(status, {"Content-Type": "application/json", "Cache-Control": "no-store"})
+    res.end(JSON.stringify(body))
+}
+const readJson = req => new Promise(resolve => {
+    let body = ""
+    req.on("data", chunk => {
+        body += chunk
+        if (body.length > 4096) {req.destroy()}
+    })
+    req.on("end", () => {
+        try {resolve(JSON.parse(body))} catch {resolve({})}
+    })
+    req.on("error", () => resolve({}))
+})
+const handleAsk = async (req, res, name, id) => {
+    const doc = openRoom(name)
+    if (!doc) {return sendJson(res, 404, {error: "That room isn't on"})}
+    const asks = doc.getMap("racket-asks")
+    if (req.method === "GET" && id) {
+        const ask = asks.get(id)
+        return ask ? sendJson(res, 200, {status: ask.status}) : sendJson(res, 404, {error: "Unknown request"})
+    }
+    if (req.method !== "POST" || id) {return sendJson(res, 405, {error: "Method not allowed"})}
+    if (!isLocked(doc)) {return sendJson(res, 200, {open: true})}
+    let waiting = 0
+    asks.forEach(ask => {if (ask?.status === "waiting") {waiting++}})
+    if (waiting >= 20) {return sendJson(res, 429, {error: "Too many people are waiting"})}
+    const body = await readJson(req)
+    const newId = randomBytes(12).toString("base64url")
+    doc.transact(() => asks.set(newId, {name: clip(body?.name, 24) || "Someone", at: Date.now(), status: "waiting"}))
+    return sendJson(res, 200, {id: newId})
 }
 
 const handler = (req, res) => {
@@ -71,6 +121,11 @@ const handler = (req, res) => {
     if (req.method === "GET" && (req.url === "/rooms" || req.url?.startsWith("/rooms?"))) {
         res.writeHead(200, {"Content-Type": "application/json", "Cache-Control": "no-store"})
         res.end(JSON.stringify({rooms: listRooms()}))
+        return
+    }
+    const askMatch = (req.url || "").match(/^\/rooms\/([^/?]+)\/ask(?:\/([A-Za-z0-9_-]+))?$/)
+    if (askMatch) {
+        handleAsk(req, res, decodeURIComponent(askMatch[1]), askMatch[2]).catch(() => sendJson(res, 500, {error: "failed"}))
         return
     }
     const origin = req.headers.origin
@@ -218,6 +273,14 @@ server.on("upgrade", (req, socket, head) => {
         })
     } else {
         // All other paths go to Yjs sync (including room names)
+        const [docName, query = ""] = url.slice(1).split("?")
+        const lockedDoc = docs.get(docName)
+        if (lockedDoc && isLocked(lockedDoc) && !mayEnter(lockedDoc, new URLSearchParams(query))) {
+            console.log(`Refused '${docName}': the room is locked`)
+            socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
+            socket.destroy()
+            return
+        }
         wss.handleUpgrade(req, socket, head, ws => {
             console.log('Yjs sync upgrade success')
             wss.emit("connection", ws, req)

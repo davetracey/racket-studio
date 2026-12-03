@@ -68,7 +68,7 @@ export namespace AgentConnectDialog {
         const renewToken = async (origin: Element) => {
             ensureServer()
             if (!await awaitConnected()) {
-                Surface.get(origin).toast("The openDAW server is not reachable", IconSymbol.Robot)
+                Surface.get(origin).toast("The Racket server is not reachable", IconSymbol.Robot)
                 return
             }
             connection.renew()
@@ -77,7 +77,7 @@ export namespace AgentConnectDialog {
             if (connection.token.isEmpty()) {
                 ensureServer()
                 if (!await awaitToken()) {
-                    Surface.get(origin).toast("The openDAW server is not reachable", IconSymbol.Robot)
+                    Surface.get(origin).toast("The Racket server is not reachable", IconSymbol.Robot)
                     return
                 }
             }
@@ -92,7 +92,7 @@ export namespace AgentConnectDialog {
         const expiry: HTMLElement = <span className="note"/>
         const serverPanel: HTMLElement = (
             <div className="panel">
-                <span className="note">Data passes through the openDAW server, nothing is stored.</span>
+                <span className="note">Data passes through the Racket server, nothing is stored.</span>
                 <label>Copy the command and run it once in your terminal</label>
                 <div className="buttons">
                     <Button lifecycle={lifecycle}
@@ -162,7 +162,7 @@ export namespace AgentConnectDialog {
                                 className="mode"
                                 model={mode}
                                 elements={[
-                                    {value: "server", element: <span>openDAW Server</span>},
+                                    {value: "server", element: <span>Racket server</span>},
                                     {value: "local", element: <span>Local Relay</span>}
                                 ]}/>
                     <div className="panels">

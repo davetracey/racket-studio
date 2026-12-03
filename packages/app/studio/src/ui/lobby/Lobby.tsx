@@ -38,7 +38,11 @@ type Room = {
     since: number | null
     people: ReadonlyArray<{ name: string, color: string }>
     song: (RoomSong & { key: string }) | null
+    locked?: boolean
+    host?: string
 }
+
+type Ask = { id: string, state: "waiting" | "refused" }
 
 const RoomsUrl = "/live/rooms"
 const PollMs = 4000
@@ -145,10 +149,51 @@ export const Lobby = ({lifecycle, service}: Construct) => {
 
     const startRoom = () => connectRoom(service)
     const join = (name: string) => connectRoom(service, name)
+    const asks = new Map<string, Ask>()
+    const askToJoin = async (room: Room) => {
+        const name = identity.name || (window.prompt("Your name, so the host knows who's asking") ?? "").trim()
+        if (name.length === 0) {return}
+        const response = await fetch(`/live/rooms/${encodeURIComponent(room.name)}/ask`, {
+            method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})
+        }).catch(() => null)
+        const body = response === null ? null : await response.json().catch(() => null)
+        if (body?.open === true) {return join(room.name)}
+        if (typeof body?.id !== "string") {
+            hintEl.textContent = body?.error ?? "Couldn't ask to join just now."
+            return
+        }
+        const ask: Ask = {id: body.id, state: "waiting"}
+        asks.set(room.name, ask)
+        lastKey = ""
+        const started = Date.now()
+        const check = async () => {
+            if (asks.get(room.name) !== ask) {return}
+            const status = await fetch(`/live/rooms/${encodeURIComponent(room.name)}/ask/${ask.id}`, {cache: "no-store"})
+                .then(r => r.ok ? r.json() : null).catch(() => null)
+            if (status?.status === "allowed") {
+                asks.delete(room.name)
+                lastKey = ""
+                return connectRoom(service, room.name, ask.id)
+            }
+            if (status?.status === "refused" || status === null || Date.now() - started > 5 * 60_000) {
+                ask.state = "refused"
+                lastKey = ""
+                window.setTimeout(() => {
+                    if (asks.get(room.name) === ask) {
+                        asks.delete(room.name)
+                        lastKey = ""
+                    }
+                }, 8000)
+                return
+            }
+            window.setTimeout(check, 2000)
+        }
+        window.setTimeout(check, 2000)
+    }
 
     const renderRooms = (rooms: ReadonlyArray<Room>, polledAt: number) => {
-        const key = JSON.stringify(rooms.map(room => [room.name, room.people, room.song?.bpm, room.song?.key,
-            room.song?.bars, room.song?.tracks]))
+        const key = JSON.stringify([rooms.map(room => [room.name, room.people, room.song?.bpm, room.song?.key,
+            room.song?.bars, room.song?.tracks, room.locked, room.host]), [...asks.entries()]])
         if (key === lastKey) {
             drawn.forEach(entry => {
                 const fresh = rooms.find(room => room.name === entry.room.name)
@@ -199,7 +244,8 @@ export const Lobby = ({lifecycle, service}: Construct) => {
                 <article className="room">
                     <div className="meta">
                         <h2 className="rname">{room.name}</h2>
-                        <p className="who">{listNames(room.people.map(person => person.name))}</p>
+                        <p className="who">{listNames(room.people.map(person =>
+                            person.name === room.host && room.people.length > 1 ? `${person.name} (host)` : person.name))}</p>
                         <p className="spec mono">
                             {song === null ? <span>song details show once someone opens the studio</span> : [
                                 <span>{`${song.bpm} BPM`}</span>,
@@ -207,11 +253,20 @@ export const Lobby = ({lifecycle, service}: Construct) => {
                                 <span>bar {barEl} of {String(song.bars)}</span>
                             ]}
                             <span>{onFor(room.since)}</span>
+                            {room.locked ? <span>{`locked by ${room.host || "the host"}`}</span> : <span/>}
                         </p>
                     </div>
                     {canvas}
                     <div className="acts">
-                        <button className="btn join" onclick={() => join(room.name)}>Join</button>
+                        {(() => {
+                            if (!room.locked) {return <button className="btn join" onclick={() => join(room.name)}>Join</button>}
+                            const ask = asks.get(room.name)
+                            if (ask === undefined) {
+                                return <button className="btn ask" onclick={() => askToJoin(room)}>Ask to join</button>
+                            }
+                            return <button className="btn ask" disabled={true}>
+                                {ask.state === "waiting" ? `Asked ${room.host || "the host"}` : "Not this time"}</button>
+                        })()}
                     </div>
                 </article>
             )

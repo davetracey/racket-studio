@@ -6,10 +6,10 @@ import {RateLimit} from "./rate-limit.js"
 const StudioPath = "/agent/studio"
 const McpPath = "/agent/mcp"
 const ReplacedCode = 4000
-const fallbackInstructions = "These tools reach an openDAW studio in the browser. If no tools are listed or the studio is not " +
-    "connected, ask the user to open openDAW and connect the agent: openDAW menu > Connect Agent. " +
+const fallbackInstructions = "These tools reach a Racket studio (built on openDAW) in the browser. If no tools are listed or the studio is not " +
+    "connected, ask the user to open Racket and connect their Claude: Racket menu > Connect Agent. " +
     "Call get_api with part 1 first, it starts with the rules."
-const notConnected = "No studio is connected with this token. Ask the user to open openDAW, choose openDAW menu > Connect Agent > " +
+const notConnected = "No studio is connected with this token. Ask the user to open Racket, choose Racket menu > Connect Agent > " +
     "Copy Command and run the copied command again, then start a new session."
 
 export const createRelay = ({
@@ -125,7 +125,7 @@ export const createRelay = ({
                 return {
                     protocolVersion: params?.protocolVersion ?? "2025-06-18",
                     capabilities: {tools: {}},
-                    serverInfo: {name: "opendaw", version: "0.0.1"},
+                    serverInfo: {name: "racket", version: "0.0.1"},
                     instructions: tokens.instructions(hash) ?? fallbackInstructions
                 }
             case "ping":
