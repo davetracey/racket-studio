@@ -114,6 +114,8 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
         project.own(p2pSession)
         const terminator = new Terminator()
         project.own(terminator)
+        // our fork: leaving the room (closing its project) closes the connection too; it was left open before
+        terminator.own({terminate: () => provider.destroy()})
         terminator.own({terminate: () => heartbeat.finalize()})
         terminator.own({terminate: () => window.removeEventListener("pagehide", pagehideHandler)})
         const roomAwareness = new RoomAwareness(provider.awareness, roomName, userName, userColor)

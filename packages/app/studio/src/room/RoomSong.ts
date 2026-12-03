@@ -1,6 +1,6 @@
 import {int, UUID} from "@opendaw/lib-std"
 import {Harmony, MidiKeys, PPQN} from "@opendaw/lib-dsp"
-import {Project} from "@opendaw/studio-core"
+import {AudioContentFactory, EffectFactories, Project} from "@opendaw/studio-core"
 import {
     AudioUnitBoxAdapter,
     InstrumentFactories,
@@ -10,7 +10,10 @@ import {
     TrackBoxAdapter,
     TrackType
 } from "@opendaw/studio-adapters"
-import {PlayfieldDeviceBox} from "@opendaw/studio-boxes"
+import {PlayfieldDeviceBox, ReverbDeviceBox, RevampDeviceBox, TrackBox} from "@opendaw/studio-boxes"
+import {StudioService} from "@/service/StudioService"
+import {TimelineDragAndDrop} from "@/ui/timeline/tracks/audio-unit/TimelineDragAndDrop"
+import {AnyDragData} from "@/ui/AnyDragData"
 import {OpenSampleAPI} from "@/opendaw-api"
 import {SampleTags} from "@/opendaw-api/SampleTags"
 
@@ -158,4 +161,106 @@ export const startPattern = (project: Project, unit: AudioUnitBoxAdapter, positi
     if (track === null) {return}
     const bar = Math.floor(position / PPQN.Bar) * PPQN.Bar
     project.editing.modify(() => {addPattern(project, track.box, unit.label, bar, 8)})
+}
+
+// ---- Tone and Space ----
+// Tone is a low-pass on a Revamp EQ labelled "Tone", Space a reverb labelled "Space", both on the track's own
+// effect chain, so Pro shows (and can tweak) the same devices. 100 Tone and 0 Space switch the device off.
+
+const ToneLabel = "Tone"
+const SpaceLabel = "Space"
+const ToneLow = 200, ToneRange = 100            // 200 Hz at 0, 20 kHz at 100
+
+const effectBoxesOf = (unit: AudioUnitBoxAdapter) =>
+    unit.audioEffects.mapOr(collection => collection.adapters().map(adapter => adapter.box), [])
+
+const toneBoxOf = (unit: AudioUnitBoxAdapter): RevampDeviceBox | null =>
+    effectBoxesOf(unit).find((box): box is RevampDeviceBox =>
+        box instanceof RevampDeviceBox && box.label.getValue() === ToneLabel) ?? null
+
+const spaceBoxOf = (unit: AudioUnitBoxAdapter): ReverbDeviceBox | null =>
+    effectBoxesOf(unit).find((box): box is ReverbDeviceBox =>
+        box instanceof ReverbDeviceBox && box.label.getValue() === SpaceLabel) ?? null
+
+export const toneOf = (unit: AudioUnitBoxAdapter): int => {
+    const box = toneBoxOf(unit)
+    if (box === null || !box.enabled.getValue() || !box.lowPass.enabled.getValue()) {return 100}
+    const value = Math.log(box.lowPass.frequency.getValue() / ToneLow) / Math.log(ToneRange) * 100
+    return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+export const spaceOf = (unit: AudioUnitBoxAdapter): int => {
+    const box = spaceBoxOf(unit)
+    if (box === null || !box.enabled.getValue()) {return 0}
+    const gain = Math.pow(10, box.wet.getValue() / 20)
+    return Math.max(0, Math.min(100, Math.round(gain / 0.8 * 100)))
+}
+
+export const setTone = (project: Project, unit: AudioUnitBoxAdapter, value: number): void => {
+    project.editing.modify(() => {
+        let box = toneBoxOf(unit)
+        if (box === null) {
+            if (value >= 100) {return}
+            box = project.api.insertEffect(unit.box.audioEffects, EffectFactories.Revamp) as RevampDeviceBox
+            box.label.setValue(ToneLabel)
+            box.highPass.enabled.setValue(false)
+            box.lowPass.order.setValue(2)
+        }
+        box.enabled.setValue(true)
+        box.lowPass.enabled.setValue(value < 100)
+        box.lowPass.frequency.setValue(ToneLow * Math.pow(ToneRange, Math.max(0, Math.min(100, value)) / 100))
+    })
+}
+
+export const setSpace = (project: Project, unit: AudioUnitBoxAdapter, value: number): void => {
+    project.editing.modify(() => {
+        let box = spaceBoxOf(unit)
+        if (box === null) {
+            if (value <= 0) {return}
+            box = project.api.insertEffect(unit.box.audioEffects, EffectFactories.Reverb) as ReverbDeviceBox
+            box.label.setValue(SpaceLabel)
+            box.decay.setValue(0.6)
+            box.dry.setValue(0)
+        }
+        box.enabled.setValue(value > 0)
+        if (value > 0) {box.wet.setValue(20 * Math.log10(0.8 * Math.min(100, value) / 100))}
+    })
+}
+
+// ---- sounds dropped on the arrangement ----
+// On a loop track: the sound goes on that track at the bar. Anywhere else: a new track at the bar.
+// Loops play at the song's tempo and move to its key, the same as New track in the sounds drawer.
+
+const audioTrackOf = (unit: AudioUnitBoxAdapter): TrackBoxAdapter | null =>
+    unit.tracks.values().find(track => track.type === TrackType.Audio) ?? null
+
+export const isSampleDrag = (data: AnyDragData): boolean => data.type === "sample" || data.type === "file"
+
+export const dropSounds = async (service: StudioService, project: Project, data: AnyDragData,
+                                 target: AudioUnitBoxAdapter | null, position: number,
+                                 transposeFor: (uuid: string) => Promise<number>): Promise<void> => {
+    const resolved = await TimelineDragAndDrop.resolveSamples(service, data)
+    if (resolved.length === 0 || service.project !== project) {return}
+    const transposes = await Promise.all(resolved.map(({sample, type}) =>
+        type === "sample" && sample.bpm > 0 ? transposeFor(sample.uuid).catch(() => 0) : Promise.resolve(0)))
+    const onto = target !== null && target.box.isAttached() && kindOf(target) === "audio" ? audioTrackOf(target) : null
+    const {editing, boxGraph, api} = project
+    editing.modify(() => resolved.forEach(({sample, type, audioFileBoxFactory}, index) => {
+        let targetTrack: TrackBox
+        if (index === 0 && onto !== null) {
+            targetTrack = onto.box
+        } else {
+            const {trackBox, instrumentBox} = api.createInstrument(InstrumentFactories.Tape)
+            instrumentBox.label.setValue(sample.name)
+            targetTrack = trackBox
+        }
+        const audioFileBox = audioFileBoxFactory()
+        const at = Math.max(0, position)
+        if (type === "file" || sample.bpm === 0) {
+            AudioContentFactory.createNotStretchedRegion({boxGraph, targetTrack, audioFileBox, sample, position: at})
+        } else {
+            AudioContentFactory.createSignalsmithRegion({boxGraph, targetTrack, audioFileBox, sample, position: at,
+                transpose: transposes[index]})
+        }
+    }))
 }

@@ -52,6 +52,15 @@ const fitToSong = (service: StudioService, tag: SampleTag): Fit | null => {
     })
 }
 
+// semitones that move a library loop into the open song's key (0 for one-shots and loops without a key)
+export const transposeFor = async (service: StudioService, uuid: string): Promise<number> => {
+    const tag = (await SampleTags.load()).get(uuid)
+    return tag === undefined ? 0 : fitToSong(service, tag)?.transpose ?? 0
+}
+
+// a guest in a listen-only room can browse and hear sounds, not add them
+const mayAdd = (): boolean => !document.body.classList.contains("racket-listen-only")
+
 type Sound = {
     readonly sample: Sample
     readonly path: ReadonlyArray<string>
@@ -372,7 +381,7 @@ export const SoundsBrowser = ({lifecycle, service}: Construct) => {
                 star.classList.toggle("on", favs.has(s.sample.uuid))
             })
             rows.ownAll(
-                DragAndDrop.installSource(row, () => ({type: "sample", sample: s.sample})),
+                DragAndDrop.installSource(row, () => mayAdd() ? {type: "sample", sample: s.sample} : null),
                 playback.subscribe(s.sample.uuid, event => {
                     row.classList.remove("buffering", "playing", "error", "idle")
                     row.classList.add(event.type)
@@ -440,6 +449,7 @@ export const SoundsBrowser = ({lifecycle, service}: Construct) => {
         const actions = el("div", "actions")
         const play = el("button", "btn solid", "Play")
         const add = el("button", "btn", "New track")
+        add.dataset.editOnly = ""
         const fav = el("button", "btn", favs.has(s.sample.uuid) ? "★ Favourite" : "☆ Favourite")
         actions.append(play, add, fav)
         preview.replaceChildren(title, line, fitLine, canvas, where, actions)
@@ -456,7 +466,7 @@ export const SoundsBrowser = ({lifecycle, service}: Construct) => {
             renderRows()
         })
         previewLife.ownAll(
-            DragAndDrop.installSource(canvas, () => ({type: "sample", sample: s.sample})),
+            DragAndDrop.installSource(canvas, () => mayAdd() ? {type: "sample", sample: s.sample} : null),
             playback.subscribe(s.sample.uuid, event => {
                 play.textContent = event.type === "playing" || event.type === "buffering" ? "Stop" : "Play"
                 canvas.classList.toggle("playing", event.type === "playing")

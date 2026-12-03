@@ -322,6 +322,9 @@ component
         &:hover
           color: var(--ink)
 
+      &.listening
+        line-height: 1.5
+
   .tlwrap
     position: relative
 
@@ -438,6 +441,15 @@ component
     &.small .cell
       height: 26px
 
+    .cell:disabled
+      cursor: default
+
+      &:hover
+        background: var(--bg3)
+
+      &.on:hover
+        background: var(--ink)
+
   .ctrl
     display: flex
     flex-direction: column
@@ -453,6 +465,9 @@ component
     output
       color: var(--ink)
       text-align: right
+
+    input:disabled
+      opacity: .45
 
     input[type=range]
       -webkit-appearance: none
@@ -708,3 +723,4 @@ component
 
       label
         width: 260px
+

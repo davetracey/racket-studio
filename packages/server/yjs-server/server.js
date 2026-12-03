@@ -38,7 +38,7 @@ const finite = value => typeof value === "number" && Number.isFinite(value) ? va
 const listRooms = () => {
     const rooms = []
     docs.forEach((doc, name) => {
-        if (doc.conns.size === 0) {return}
+        if (doc.conns.size === 0 || isEnded(doc)) {return}
         const people = []
         let song = null
         doc.awareness.getStates().forEach(state => {
@@ -66,6 +66,20 @@ const listRooms = () => {
     })
     return rooms.sort((a, b) => (a.since ?? 0) - (b.since ?? 0))
 }
+
+// our fork: the host can end a room. It leaves the lobby at once, nobody new gets in, and a few seconds later
+// (so everyone's studio sees "ended" and leaves by itself) the server closes what is still connected.
+// Once the last connection is gone the doc is dropped as usual, so the name can be used again.
+const EndedCloseMillis = 4000
+const isEnded = doc => doc.getMap("racket").get("ended") === true
+setInterval(() => {
+    docs.forEach(doc => {
+        if (!isEnded(doc) || doc.conns.size === 0) {return}
+        const at = Number(doc.getMap("racket").get("endedAt")) || 0
+        if (Date.now() - at < EndedCloseMillis) {return}
+        doc.conns.forEach((_, conn) => {try {conn.close(4000, "The room has ended")} catch (_) {}})
+    })
+}, 1000).unref()
 
 // our fork: a locked room only lets in its members (they hold a member key) and people the host let in
 const isLocked = doc => doc.getMap("racket").get("locked") === true
@@ -331,6 +345,12 @@ server.on("upgrade", (req, socket, head) => {
         // All other paths go to Yjs sync (including room names)
         const [docName, query = ""] = url.slice(1).split("?")
         const lockedDoc = docs.get(docName)
+        if (lockedDoc && isEnded(lockedDoc)) {
+            console.log(`Refused '${docName}': the room has ended`)
+            socket.write("HTTP/1.1 410 Gone\r\nConnection: close\r\n\r\n")
+            socket.destroy()
+            return
+        }
         if (lockedDoc && isLocked(lockedDoc) && !mayEnter(lockedDoc, new URLSearchParams(query))) {
             console.log(`Refused '${docName}': the room is locked`)
             socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")

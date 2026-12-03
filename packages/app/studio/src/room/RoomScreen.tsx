@@ -1,5 +1,5 @@
 import css from "./RoomScreen.sass?inline"
-import {isDefined, Lifecycle, Nullable, Terminator} from "@opendaw/lib-std"
+import {isDefined, Lifecycle, Nullable, RuntimeNotifier, Terminator} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {deferNextFrame, Html} from "@opendaw/lib-dom"
 import {PPQN} from "@opendaw/lib-dsp"
@@ -8,11 +8,13 @@ import {Project} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
 import {RoomAwareness} from "@/service/RoomAwareness"
 import {RacketView} from "@/ui/header/ViewSwitch"
-import {SoundsBrowser} from "@/ui/browse/SoundsBrowser"
+import {SoundsBrowser, transposeFor} from "@/ui/browse/SoundsBrowser"
+import {DragAndDrop} from "@/ui/DragAndDrop"
+import {AnyDragData} from "@/ui/AnyDragData"
 import {AiActivity, AiMode, RoomControls} from "@/room/RoomControls"
 import {
-    addDrums, addSynth, barsInLoop, editRegionOf, keyLabel, kindOf, noteAt, notesOf, regionsOf, rowsOf,
-    startPattern, Step, StepsPerBar, toggleStep, unitId, unitsOf
+    addDrums, addSynth, barsInLoop, dropSounds, editRegionOf, isSampleDrag, keyLabel, kindOf, noteAt, notesOf,
+    regionsOf, rowsOf, setSpace, setTone, spaceOf, startPattern, Step, StepsPerBar, toggleStep, toneOf, unitId, unitsOf
 } from "@/room/RoomSong"
 import {ChatMessage} from "@/chat/ChatMessage"
 import {AgentConnectDialog} from "@/script/AgentConnectDialog"
@@ -24,7 +26,8 @@ const className = Html.adoptStyleSheet(css, "RoomScreen")
 
 // the small room card is for Pro; the room screen has the same controls built in
 const roomChrome = new CSSStyleSheet()
-roomChrome.replaceSync(`body.racket-room-on [data-racket-panel], body.racket-room-on [class^="ChatOverlay"] {display: none !important}`)
+roomChrome.replaceSync(`body.racket-room-on [data-racket-panel], body.racket-room-on [class^="ChatOverlay"] {display: none !important}
+body.racket-listen-only [data-edit-only] {display: none !important}`)
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, roomChrome]
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] => {
@@ -33,6 +36,16 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: stri
     if (text !== undefined) {element.textContent = text}
     return element
 }
+
+// a guest in a listen-only room: the studio's own editing shortcuts are kept away (Space still plays)
+const listenOnly = (): boolean => document.body.classList.contains("racket-listen-only")
+window.addEventListener("keydown", event => {
+    if (!listenOnly()) {return}
+    const target = event.target
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {return}
+    if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.altKey) {return}
+    event.stopImmediatePropagation()
+}, {capture: true})
 
 const Lane = 64
 const Ruler = 28
@@ -66,7 +79,7 @@ export const RoomScreen = ({lifecycle, service}: { lifecycle: Lifecycle, service
         if (current !== null) {build(projectLife, service, current, root)}
         show()
     }))
-    lifecycle.own({terminate: () => document.body.classList.remove("racket-room-on")})
+    lifecycle.own({terminate: () => document.body.classList.remove("racket-room-on", "racket-listen-only")})
     return root
 }
 
@@ -79,6 +92,11 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
     // a track you add (here or from the sounds drawer) becomes the one you're editing
     let selectNewest = false
     let lastCount = -1
+    let dropAt: Nullable<{ lane: number, bar: number }> = null
+    let endHandled = false
+    life.own({terminate: () => document.body.classList.remove("racket-listen-only")})
+    // false only for a guest while the host has set the room to listen only
+    const canEdit = (): boolean => awareness() === null || (RoomControls.current?.canEdit ?? true)
 
     // ---------- top bar ----------
     const back = el("button", "back mono", "← Rooms")
@@ -106,7 +124,7 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
     const simple = el("button", "", "Simple")
     const pro = el("button", "", "Pro")
     simple.setAttribute("aria-pressed", "true")
-    pro.onclick = () => RacketView.mode.setValue("pro")
+    pro.onclick = () => {if (canEdit()) {RacketView.mode.setValue("pro")}}
     const mode = el("div", "mode mono")
     mode.append(simple, pro)
     const right = el("div", "right")
@@ -180,12 +198,40 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
         item("Lock the room", controls.locked ? "on" : "off", host ? () => controls.setLocked(!controls.locked) : null)
         const next: Record<AiMode, AiMode> = {on: "ask", ask: "off", off: "on"}
         item("Claudes in this room", ModeLabels[controls.aiMode], host ? () => controls.setAiMode(next[controls.aiMode]) : null)
+        item("Guests can", controls.guestsListen ? "only listen" : "edit",
+            host ? () => controls.setGuestsListen(!controls.guestsListen) : null)
         if (!host && !controls.hostIsHere) {
             menu.appendChild(el("hr"))
             item("Take over as host", "", () => controls.takeOverAsHost())
         }
-        menu.appendChild(el("p", "hint", controls.locked ? "New people have to ask, and the host lets them in."
-            : "Anyone with the link can join."))
+        if (host) {
+            menu.appendChild(el("hr"))
+            item("End the room", "", () => {
+                menu.hidden = true
+                endRoom(controls)
+            })
+        }
+        menu.appendChild(el("p", "hint", [controls.locked ? "New people have to ask, and the host lets them in."
+            : "Anyone with the link can join.", controls.guestsListen ? "Only the host changes the song." : ""]
+            .filter(Boolean).join(" ")))
+    }
+
+    const endRoom = async (controls: RoomControls) => {
+        const approved = await RuntimeNotifier.approve({
+            headline: "End the room?",
+            message: "Everyone goes back to the rooms page and the room closes. Save the song first (Pro, Save) if you want to keep it.",
+            approveText: "End the room",
+            cancelText: "Keep it going"
+        })
+        if (approved && RoomControls.current === controls) {controls.endRoom()}
+    }
+    // when the host ends the room, everyone leaves it: the project closes (it asks first if there are unsaved changes)
+    const leaveEndedRoom = (by: string, isHost: boolean) => {
+        if (endHandled) {return}
+        endHandled = true
+        RuntimeNotifier.notify({message: isHost ? "You ended the room." : `${by} ended the room.`, icon: "Info"})
+        // if they choose to keep the song open (to save it), it stays open; the room connection is gone either way
+        service.closeProject().catch(console.warn)
     }
 
     // ---------- arrangement ----------
@@ -207,7 +253,8 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
         drawer = false
         drawerEl.hidden = true
     }
-    drawerHead.append(el("span", "", "Sounds. New track adds one to the song."), drawerClose)
+    const drawerNote = el("span", "", "Sounds. Drag one onto the arrangement, or New track.")
+    drawerHead.append(drawerNote, drawerClose)
     const drawerLife = life.own(new Terminator())
     drawerEl.append(drawerHead, <SoundsBrowser lifecycle={drawerLife} service={service}/>)
     drawerEl.hidden = true
@@ -310,6 +357,8 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
             solo.setAttribute("aria-pressed", String(unit.box.solo.getValue()))
             mute.setAttribute("aria-label", `Mute ${unit.label}`)
             solo.setAttribute("aria-label", `Solo ${unit.label}`)
+            mute.disabled = !canEdit()
+            solo.disabled = !canEdit()
             mute.onclick = event => {
                 event.stopPropagation()
                 project.editing.modify(() => unit.box.mute.setValue(!unit.box.mute.getValue()))
@@ -357,23 +406,30 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
         }
         sound.onclick = () => openDrawer()
         add.append(label, drums, bass, keys, sound)
-        nodes.push(add)
+        if (canEdit()) {
+            nodes.push(add)
+        } else {
+            nodes.push(el("div", "addrow mono listening", "You're listening. The host has set guests to listen only."))
+        }
         heads.replaceChildren(...nodes)
-        canvas.style.height = `${Ruler + Math.max(1, units.length) * Lane}px`
+        canvas.style.height = `${Ruler + (units.length + 1) * Lane}px`
     }
 
     const renderEditor = (units: ReadonlyArray<AudioUnitBoxAdapter>) => {
         const unit = units.find(u => unitId(u) === selected)
         if (unit === undefined) {
             const box = el("div", "empty")
-            box.append(el("p", "", units.length === 0
-                ? "No tracks yet. Add drums, a bass or keys on the left, or pick a sound from the library."
-                : "Pick a track on the left to edit it."))
-            const row = el("div", "row")
-            const pick = el("button", "btn solid mono", "Pick a sound")
-            pick.onclick = openDrawer
-            row.appendChild(pick)
-            box.appendChild(row)
+            box.append(el("p", "", !canEdit() ? "No tracks yet. The host is starting the song."
+                : units.length === 0
+                    ? "No tracks yet. Add drums, a bass or keys on the left, or drag a sound from the library onto the arrangement."
+                    : "Pick a track on the left to edit it."))
+            if (canEdit()) {
+                const row = el("div", "row")
+                const pick = el("button", "btn solid mono", "Pick a sound")
+                pick.onclick = openDrawer
+                row.appendChild(pick)
+                box.appendChild(row)
+            }
             editor.replaceChildren(box)
             return
         }
@@ -422,6 +478,7 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
                     const cell = el("button", "cell" + (step % 4 === 0 && step > 0 ? " beat" : "")
                         + (noteAt(region, row.pitch, position) !== null ? " on" : "") + (step === nowStep ? " now" : ""))
                     cell.setAttribute("aria-label", `${row.label}, step ${step + 1}`)
+                    cell.disabled = !canEdit()
                     cell.onclick = () => toggleStep(project, region, row.pitch, position)
                     grid.appendChild(cell)
                 }
@@ -429,12 +486,13 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
             ebody.appendChild(grid)
         } else if (kind === "audio") {
             const note = el("div", "empty")
-            note.append(el("p", "", `${regionsOf(unit)[0]?.label || "This loop"} plays from the library. Swap it for another sound, or open Pro to cut and stretch it.`))
+            note.append(el("p", "", `${regionsOf(unit)[0]?.label || "This loop"} plays from the library. Drag another sound onto this track to add it, or open Pro to cut and stretch it.`))
             ebody.appendChild(note)
         } else {
             const note = el("div", "empty")
             note.appendChild(el("p", "", "Nothing on this track yet."))
             const row = el("div", "row")
+            row.hidden = !canEdit()
             const start = el("button", "btn solid mono", "Start a pattern")
             start.onclick = () => startPattern(project, unit, project.timelineBox.loopArea.enabled.getValue()
                 ? project.timelineBox.loopArea.from.getValue() : 0)
@@ -468,7 +526,25 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
         panSlider.oninput = () => panOut.textContent = panText(Number(panSlider.value))
         panSlider.onchange = () => project.editing.modify(() => unit.box.panning.setValue(Number(panSlider.value)))
         pan.append(document.createTextNode("Pan"), panSlider, panOut)
-        ctrl.append(volume, pan)
+        const knob = (name: string, value: number, apply: (value: number) => void, hint: string) => {
+            const label = el("label")
+            label.title = hint
+            const input = el("input")
+            input.type = "range"
+            input.min = "0"
+            input.max = "100"
+            input.step = "1"
+            input.value = String(value)
+            const output = el("output", "", String(value))
+            input.oninput = () => output.textContent = input.value
+            input.onchange = () => apply(Number(input.value))
+            label.append(document.createTextNode(name), input, output)
+            return label
+        }
+        const tone = knob("Tone", toneOf(unit), value => setTone(project, unit, value), "Lower is darker and softer")
+        const space = knob("Space", spaceOf(unit), value => setSpace(project, unit, value), "How much room echo")
+        ctrl.append(volume, pan, tone, space)
+        if (!canEdit()) {ctrl.querySelectorAll("input").forEach(input => input.disabled = true)}
         ebody.appendChild(ctrl)
         editor.replaceChildren(head, chain, ebody)
     }
@@ -628,6 +704,16 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
                 }
             })
         })
+        // where a dragged sound will land
+        if (dropAt !== null) {
+            const lane = Math.min(dropAt.lane, units.length)
+            const y = Ruler + lane * Lane
+            g.fillStyle = "rgba(255, 59, 47, 0.16)"
+            g.fillRect(x(dropAt.bar * PPQN.Bar), y + 2, Math.max(barWidth * 2, 24), Lane - 5)
+            g.fillStyle = "#ff3b2f"
+            g.fillRect(x(dropAt.bar * PPQN.Bar), y + 2, 2, Lane - 5)
+            g.fillText(lane >= units.length ? "new track" : `bar ${dropAt.bar + 1}`, x(dropAt.bar * PPQN.Bar) + 6, y + 16)
+        }
         // other people's tags on the track they're on
         peopleNow().filter(person => !person.self && person.track !== null).forEach(person => {
             const index = units.findIndex(unit => unitId(unit) === person.track)
@@ -662,6 +748,43 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
         if (index >= 0 && index < units.length) {select(unitId(units[index]))}
     }
 
+    const barsShown = () => {
+        const last = Math.max(0, ...unitsOf(project).flatMap(unit => regionsOf(unit).map(region => region.complete)))
+        return Math.min(256, Math.max(16, Math.ceil(last / PPQN.Bar) + 4))
+    }
+    const dropPoint = (event: DragEvent) => {
+        const rect = canvas.getBoundingClientRect()
+        const lane = Math.max(0, Math.floor((event.clientY - rect.top - Ruler) / Lane))
+        const bar = Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * barsShown()))
+        return {lane, bar}
+    }
+    life.own(DragAndDrop.installTarget(tlwrap, {
+        drag: (event: DragEvent, data: AnyDragData): boolean => {
+            if (!isSampleDrag(data) || !canEdit()) {return false}
+            const point = dropPoint(event)
+            if (dropAt?.lane !== point.lane || dropAt?.bar !== point.bar) {
+                dropAt = point
+                drawTimeline()
+            }
+            return true
+        },
+        drop: (event: DragEvent, data: AnyDragData) => {
+            const {lane, bar} = dropPoint(event)
+            dropAt = null
+            const units = unitsOf(project)
+            const target = lane < units.length ? units[lane] : null
+            if (target === null || kindOf(target) !== "audio") {selectNewest = true}
+            dropSounds(service, project, data, target, bar * PPQN.Bar, uuid => transposeFor(service, uuid))
+                .catch(console.warn)
+            drawTimeline()
+        },
+        enter: () => {},
+        leave: () => {
+            dropAt = null
+            drawTimeline()
+        }
+    }))
+
     const render = () => {
         const units = unitsOf(project)
         if (selectNewest && lastCount >= 0 && units.length > lastCount) {
@@ -676,6 +799,18 @@ const build = (life: Terminator, service: StudioService, project: Project, root:
             if (selected !== null) {awareness()?.awareness.setLocalStateField("racketTrack", selected)}
         }
         const inRoom = awareness() !== null
+        const controls = RoomControls.current
+        if (inRoom && controls !== null) {
+            const ended = controls.ended
+            if (ended !== null) {leaveEndedRoom(ended, controls.isHost)}
+        }
+        const readOnly = !canEdit()
+        document.body.classList.toggle("racket-listen-only", readOnly)
+        pro.disabled = readOnly
+        pro.title = readOnly ? "The host has set guests to listen only" : ""
+        spec.disabled = readOnly
+        drawerNote.textContent = readOnly ? "Sounds. Click one to hear it." : "Sounds. Drag one onto the arrangement, or New track."
+        if (readOnly && RacketView.mode.getValue() === "pro") {RacketView.mode.setValue("simple")}
         renderTop(inRoom)
         renderHeads(units, peopleNow().filter(person => !person.self))
         renderEditor(units)

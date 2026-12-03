@@ -4,7 +4,8 @@ import type {Awareness} from "y-protocols/awareness"
 
 // Our fork (Racket): host settings, join requests and the rules for people's own Claudes in a room.
 // Everything lives in the room's shared Y doc, so every member and the Live Rooms server see the same state.
-//   racket          host, hostId (awareness client id), locked, ai ("on" | "ask" | "off")
+//   racket          host, hostId (awareness client id), locked, ai ("on" | "ask" | "off"),
+//                   guests ("edit" | "listen"), ended + endedBy (the host ended the room; the server closes it)
 //   racket-members  member key -> name. The server lets these back in when the room is locked.
 //   racket-asks     ask id -> {name, at, status: "waiting" | "allowed" | "refused"}, written by the server
 //   racket-ai       owner client id -> {who, title, state, at, stop?, undo?, answer?}
@@ -118,6 +119,23 @@ export class RoomControls implements Terminable {
 
     setLocked(locked: boolean): void {if (this.isHost) {this.#settings.set("locked", locked)}}
 
+    // guests "listen": only the host changes the song. The room screen goes read-only and Claudes are refused.
+    get guestsListen(): boolean {return this.#settings.get("guests") === "listen"}
+    get canEdit(): boolean {return this.isHost || !this.guestsListen}
+    setGuestsListen(listen: boolean): void {if (this.isHost) {this.#settings.set("guests", listen ? "listen" : "edit")}}
+
+    get ended(): Nullable<string> {
+        return this.#settings.get("ended") === true ? String(this.#settings.get("endedBy") ?? "The host") : null
+    }
+    endRoom(): void {
+        if (!this.isHost) {return}
+        this.#doc.transact(() => {
+            this.#settings.set("endedBy", this.#name)
+            this.#settings.set("endedAt", Date.now())
+            this.#settings.set("ended", true)
+        })
+    }
+
     setAiMode(mode: AiMode): void {if (this.isHost) {this.#settings.set("ai", mode)}}
 
     joinAsks(): ReadonlyArray<JoinAsk> {
@@ -171,6 +189,9 @@ export class RoomControls implements Terminable {
         const mine = this.#ai.get(this.#ownerKey) as AiActivity | undefined
         if (mode === "off") {
             return "The host of this room has switched off changes by AI. Stop and tell the user."
+        }
+        if (!this.canEdit) {
+            return "The host has set this room so guests only listen, so you can't change the song. Stop and tell the user."
         }
         if (mine?.state === "working") {
             if (mine.title !== title) {this.#patch(this.#ownerKey, {title})}
