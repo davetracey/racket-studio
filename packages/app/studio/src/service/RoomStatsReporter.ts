@@ -7,6 +7,7 @@ const ENDPOINT = "https://api.opendaw.studio/rooms/room-counter.php"
 export const newRoomSessionId = (): string => UUID.toString(UUID.generate())
 
 export const reportRoomResult = (sessionId: string, status: RoomResultStatus): void => {
+    if (ENDPOINT.length > 0) {return} // our fork: room stats are not sent to openDAW
     void fetch(ENDPOINT, {
         method: "POST",
         mode: "cors",
@@ -16,6 +17,7 @@ export const reportRoomResult = (sessionId: string, status: RoomResultStatus): v
 }
 
 export const reportRoomDuration = (sessionId: string, durationMinutes: number): void => {
+    if (ENDPOINT.length > 0) {return} // our fork: room stats are not sent to openDAW
     if (durationMinutes <= 0) {return}
     const body = JSON.stringify({action: "ended", sessionId, durationMinutes})
     if (typeof navigator.sendBeacon === "function") {

@@ -15,7 +15,7 @@ const Devices: PresetDevices = {
 }
 
 export class OpenPresetAPI {
-    static readonly FileRoot = "https://assets.opendaw.studio/community"
+    static readonly FileRoot = "/library/community"
 
     @Lazy
     static get(): OpenPresetAPI {return new OpenPresetAPI()}

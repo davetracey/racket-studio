@@ -6,8 +6,8 @@ import {fetchIndex} from "./IndexFetch"
 import {Promises} from "@opendaw/lib-runtime"
 
 export class OpenSoundfontAPI {
-    static readonly ApiRoot = "https://api.opendaw.studio/soundfonts"
-    static readonly FileRoot = "https://assets.opendaw.studio/soundfonts"
+    static readonly ApiRoot = "/library/api/soundfonts"
+    static readonly FileRoot = "/library/soundfonts"
     static readonly IndexFile = `${OpenSoundfontAPI.FileRoot}/index.json`
 
     @Lazy
